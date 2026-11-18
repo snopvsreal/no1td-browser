@@ -52,6 +52,8 @@ Bốn kết luận định hình cả kế hoạch:
 | Mỗi phần làm xong phải được **Codex CLI kiểm tra độc lập** | Quy trình bắt buộc ở Phần 12, skill `no1td-codex-verify` |
 | Kế hoạch **không được đi sai hướng, không để lỗ hổng** | Có cổng (◆) trước việc tốn kém; mô hình đe dọa (Phần 10) và danh sách "Không làm" (4.3) là ràng buộc cứng |
 | Mã nguồn ở GitHub private `snopvsreal/no1td-browser` | Không đưa bí mật, dữ liệu hồ sơ, cookie, mật khẩu proxy lên git |
+| **D1 (18/11/2026):** duyệt M2 là đợt thử nghiệm có quyền dừng | Được viết và gửi duyệt kế hoạch M2; code M2 chỉ bắt đầu khi kế hoạch M2 được duyệt |
+| **D2 (18/11/2026):** ưu tiên Windows | Số đo và nghiệm thu chính trên Windows x64 (máy Windows phụ của chủ dự án); macOS vẫn phải đạt trước khi phát hành trên macOS; CI chạy Windows trước |
 
 ---
 
@@ -532,14 +534,14 @@ M0 ✅ → M1 ✅ → M2 ◆ → P1 → M3 → M4 → M5 → P2 → ◆ Nội b�
 ### Ước lượng tổng (chưa gồm chờ bên ngoài)
 | Chặng | Mốc | Ước lượng | Có dự phòng 30% |
 |---|---|---|---|
-| Tới bản nội bộ | M2–M5 | 9–13 tuần | 12–17 tuần |
+| Tới bản nội bộ | M2–M5 | 11–15 tuần | 14–20 tuần |
 | Tới Beta | M6–M9 | 10 tuần | 13 tuần |
 | Beta → bán | Beta | 4 tuần | 4–6 tuần |
 | Sau bán | M10–M13 | 6–9 tháng | — |
 
 Thời gian chờ bên ngoài (pháp lý P1–P3, cấp chứng thư ký mã, duyệt notarize) cộng thêm, ước lượng khi bắt đầu từng cổng.
 
-### M2 — Thử nghiệm kiến trúc ◆ (1–2 tuần)
+### M2 — Thử nghiệm kiến trúc ◆ (3–4 tuần; +1–2 tuần nếu cần tường lửa OS) — kế hoạch chi tiết: `docs/plans/M2_THU_NGHIEM_KIEN_TRUC.md`
 Trước khi làm, kế hoạch M2 phải ghi **máy thử** (cấu hình macOS và Windows) và **ngưỡng D-M2 đề xuất** để duyệt:
 - p95 thời gian mở hồ sơ (không proxy) ≤ 3 giây; RAM tăng thêm mỗi hồ sơ ở trang trắng ≤ 250 MB;
   30 hồ sơ mở đồng thời không crash; 100 lần mở/đóng không sót tiến trình.
@@ -587,7 +589,7 @@ khác (VD giữ Electron cho mục đích chỉ quản lý tài khoản, không 
 
 ### Cách chạy Codex
 ```bash
-codex exec --skip-git-repo-check --sandbox read-only -C <thư mục dự án> -o <tệp kết quả ngoài kho mã> "<yêu cầu>"
+codex exec --skip-git-repo-check --sandbox read-only -C <thư mục dự án> -o <tệp kết quả ngoài kho mã> "<yêu cầu>" < /dev/null
 ```
 Ba loại kiểm tra: **kế hoạch** (trước duyệt), **mã** (sau mỗi phần), **nghiệm thu** (mốc có cổng ◆).
 Codex nhận yêu cầu gốc, phạm vi, tệp thay đổi, tiêu chí; **không nhận nhận định của Claude**. Không gửi cookie,
@@ -654,8 +656,8 @@ mật khẩu proxy, token, dữ liệu hồ sơ thật. Bất đồng về tính
 ## 17. Quyết định cần chủ dự án trả lời
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
-| D1 | Duyệt làm M2 như đợt thử nghiệm có quyền dừng, với ngưỡng ở Phần 11? | Đồng ý |
-| D2 | Ưu tiên Windows hay macOS? | Cả hai từ M2; nếu phải chọn, Windows |
+| D1 | Duyệt làm M2 như đợt thử nghiệm có quyền dừng, với ngưỡng ở Phần 11? | ✅ **Đã duyệt 18/11/2026** |
+| D2 | Ưu tiên Windows hay macOS? | ✅ **Windows (18/11/2026)** |
 | D3 | Có định làm nhân tự vá (M13) không? | Có, sau Beta, qua cổng ◆ |
 | D4 | Mô hình bán: tháng/năm, trọn đời, hay cả hai? | Cả hai |
 | D5 | Có bán kèm proxy không? | Chưa; xét sau Beta |

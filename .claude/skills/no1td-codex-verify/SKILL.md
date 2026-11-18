@@ -9,8 +9,9 @@ Nguồn: `docs/KE_HOACH_TONG_THE.md` Phần 12 ("Cách chạy Codex"). Chạy sa
 
 ## Lệnh mẫu
 ```bash
-codex exec --skip-git-repo-check --sandbox read-only -C <thư mục dự án> -o <tệp-kết-quả> "<yêu cầu>"
+codex exec --skip-git-repo-check --sandbox read-only -C <thư mục dự án> -o <tệp-kết-quả> "<yêu cầu>" < /dev/null
 ```
+- **Luôn có `< /dev/null`.** Thiếu nó, khi chạy nền Codex có thể đứng chờ đầu vào ("Reading additional input from stdin...") mãi không làm gì (đã gặp 18/11/2026).
 - `<tệp-kết-quả>` đặt ngoài kho mã nguồn (thư mục tạm của phiên), không để lên git.
 - `--sandbox read-only` là bắt buộc; không đổi sang chế độ ghi.
 - Việc dài: chạy nền, chờ xong mới đọc kết quả.
