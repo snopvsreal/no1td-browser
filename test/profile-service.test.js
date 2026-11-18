@@ -25,9 +25,15 @@ function fakeRuntime() {
   };
 }
 
+// Xóa sau khi mọi test đã đóng CSDL (Windows không cho xóa tệp SQLite đang mở).
+const tempDirs = [];
+test.after(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
 function tmpDb(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no1td-svc-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  tempDirs.push(dir);
   return path.join(dir, 'p.sqlite');
 }
 

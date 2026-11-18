@@ -15,10 +15,17 @@ const {
 
 const TEST_ROOT = path.join(__dirname, '..', '.test-data');
 
+// Xóa thư mục tạm sau khi MỌI test đã đóng CSDL: hook t.after chạy theo thứ tự đăng ký,
+// nên xóa trong t.after sẽ chạy trước store.close() và Windows từ chối xóa tệp đang mở (EPERM).
+const tempDirs = [];
+test.after(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
 function tempDbFile(t) {
   fs.mkdirSync(TEST_ROOT, { recursive: true });
   const dir = fs.mkdtempSync(path.join(TEST_ROOT, 'node-store-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  tempDirs.push(dir);
   return path.join(dir, 'userData', DB_FILE_NAME);
 }
 
