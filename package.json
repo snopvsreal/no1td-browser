@@ -1,0 +1,29 @@
+{
+  "name": "no1td-browser",
+  "productName": "no1td Browser",
+  "version": "0.0.1",
+  "private": true,
+  "description": "no1td Browser - đợt 1: quản lý nhiều hồ sơ, mỗi hồ sơ tách biệt dữ liệu",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:fixture": "electron . --no1td-data-dir=./.no1td-data",
+    "test": "npm run test:node && npm run test:electron && npm run test:manager",
+    "test:node": "node --test test/fixture-server.test.js test/process-probe.test.js test/profile-store.test.js test/profile-service.test.js",
+    "test:fixture": "node --test test/fixture-server.test.js",
+    "test:store": "node --test test/profile-store.test.js",
+    "test:electron": "node test/persistence.test.js",
+    "test:persistence": "node test/persistence.test.js",
+    "test:show": "node test/persistence.test.js --show",
+    "check:electron-sqlite": "node scripts/check-electron-sqlite.js",
+    "test:manager": "node test/manager.test.js",
+    "test:service": "node --test test/profile-service.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "45.3.3"
+  }
+}

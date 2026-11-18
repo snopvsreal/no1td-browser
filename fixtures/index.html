@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture lưu trữ</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; max-width: 720px; color: #1d1d1f; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p.note { color: #555; margin: 0 0 16px; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    .row { display: flex; gap: 8px; margin-bottom: 16px; }
+    input { flex: 1; padding: 6px 8px; font: inherit; }
+    button { padding: 6px 12px; font: inherit; cursor: pointer; }
+    pre { background: #f4f4f5; padding: 12px; border-radius: 6px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>Fixture lưu trữ (dữ liệu giả)</h1>
+  <p class="note">Trang cục bộ dùng để kiểm tra cookie có hạn, localStorage và IndexedDB của từng hồ sơ. Tiêu đề cửa sổ cho biết bạn đang ở hồ sơ nào.</p>
+
+  <label for="marker">Giá trị giả (chỉ chữ, số, - và _)</label>
+  <div class="row">
+    <input id="marker" value="demo-value" pattern="[A-Za-z0-9_-]{1,128}">
+    <button id="write" type="button">Ghi dữ liệu</button>
+    <button id="read" type="button">Đọc lại</button>
+  </div>
+
+  <pre id="out">Đang đọc…</pre>
+  <script src="/fixture.js"></script>
+</body>
+</html>

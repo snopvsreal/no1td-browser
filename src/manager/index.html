@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>no1td · Quản lý hồ sơ</title>
+  <link rel="stylesheet" href="manager.css">
+</head>
+<body>
+  <header>
+    <h1>Hồ sơ</h1>
+    <p class="sub">Mỗi hồ sơ có cookie, localStorage, IndexedDB và cache riêng, lưu lại sau khi thoát.</p>
+  </header>
+
+  <form id="create" class="create" autocomplete="off">
+    <div class="field">
+      <label for="new-name">Tên hồ sơ mới</label>
+      <input id="new-name" name="name" maxlength="100" required>
+    </div>
+    <div class="field grow">
+      <label for="new-notes">Ghi chú</label>
+      <input id="new-notes" name="notes" maxlength="2000">
+    </div>
+    <button type="submit" class="primary">Tạo hồ sơ</button>
+  </form>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section>
+    <table>
+      <thead>
+        <tr><th>Tên</th><th>Ghi chú</th><th>Mở gần nhất</th><th class="actions-col"><span class="sr">Thao tác</span></th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>Chưa có hồ sơ nào. Nhập tên ở trên rồi bấm <b>Tạo hồ sơ</b>.</p>
+  </section>
+
+  <script src="manager.js"></script>
+</body>
+</html>
