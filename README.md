@@ -10,7 +10,7 @@ Metadata hồ sơ lưu trong SQLite (`<dữ liệu>/no1td-profiles.sqlite`).
 
 Chưa có: thay đổi fingerprint/User-Agent, proxy, tự động đăng nhập.
 
-**Kế hoạch các đợt tiếp theo: [docs/ROADMAP.md](docs/ROADMAP.md).**
+**Kế hoạch tổng thể: [docs/KE_HOACH_TONG_THE.md](docs/KE_HOACH_TONG_THE.md).** Quy tắc làm việc: [CLAUDE.md](CLAUDE.md).
 
 ## Tiếp tục trên máy mới
 
@@ -18,7 +18,7 @@ Chưa có: thay đổi fingerprint/User-Agent, proxy, tự động đăng nhập
 git clone https://github.com/snopvsreal/no1td-browser.git
 cd no1td-browser
 npm install            # cài Electron 45.3.3 theo package-lock.json
-npm test               # kỳ vọng: Node 27/27, Electron 66/66, Quản lý hồ sơ 29/29
+npm test               # kỳ vọng: Node 33/33, Electron 66/66, Quản lý hồ sơ 29/29
 npm start
 ```
 
@@ -194,8 +194,8 @@ không thêm dependency. `src/main.js` mở tệp này khi khởi động (lỗi
   có thể truyền `persist:no1td-profile-a`/`-b` để giữ dữ liệu đợt 0.
 - API: `openProfileStore(file)` → `listProfiles`, `getProfile`, `getProfileByPartition`, `createProfile`,
   `updateProfile` (`name`, `notes`, `lastOpenedAt`), `deleteProfile` (chỉ xóa metadata, không xóa thư mục partition),
-  `schemaVersion`, `initialSchemaVersion` (phiên bản lúc mở; 0 = CSDL vừa tạo), `close`.
-- Migration: phiên bản lưu ở `PRAGMA user_version`; v1 tạo bảng, v2 thêm `notes`, `last_opened_at`.
+  `markDeleting`, `listDeleting` (trạng thái đang xóa, schema v3), `schemaVersion`, `initialSchemaVersion` (phiên bản lúc mở; 0 = CSDL vừa tạo), `close`.
+- Migration: phiên bản lưu ở `PRAGMA user_version`; v1 tạo bảng, v2 thêm `notes`, `last_opened_at`, v3 thêm `deleting_at`.
   Mỗi migration chạy trong một transaction cùng việc tăng version; lỗi thì rollback. Tệp có schema mới hơn
   bản đang chạy bị từ chối mở (`NO1TD_SCHEMA_TOO_NEW`) và không bị sửa.
 - Journal WAL, `synchronous = FULL`.

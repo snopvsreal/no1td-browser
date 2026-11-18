@@ -92,10 +92,10 @@ function renderRow(p) {
   const nameSpan = document.createElement('span');
   nameSpan.textContent = p.name;
   nameTd.append(nameSpan);
-  if (p.isOpen) {
+  if (p.isOpen || p.deletingAt) {
     const badge = document.createElement('span');
-    badge.className = 'badge';
-    badge.textContent = '● đang mở';
+    badge.className = p.deletingAt ? 'badge warn' : 'badge';
+    badge.textContent = p.deletingAt ? '● xóa chưa xong' : '● đang mở';
     nameTd.append(badge);
   }
 
@@ -104,18 +104,22 @@ function renderRow(p) {
 
   const actions = document.createElement('div');
   actions.className = 'actions';
-  const del = button('Xóa', async () => {
+  const del = button(p.deletingAt ? 'Xóa lại' : 'Xóa', async () => {
     const ok = window.confirm(`Xóa hồ sơ "${p.name}"?\n\nCookie, đăng nhập, localStorage, IndexedDB và cache của hồ sơ này sẽ bị xóa. Không hoàn tác được.`);
     if (!ok) return;
-    await api.remove(p.id);
-    await refresh();
+    try {
+      await api.remove(p.id);
+    } finally {
+      await refresh(); // kể cả khi lỗi: hiện ngay trạng thái "xóa chưa xong"
+    }
   }, 'danger');
   if (p.isOpen) { del.disabled = true; del.title = 'Đóng cửa sổ hồ sơ trước khi xóa'; }
-  actions.append(
-    button(p.isOpen ? 'Chuyển tới' : 'Mở', () => api.open(p.id), 'primary'),
-    button('Sửa', () => { editingId = p.id; return refresh(); }),
-    del,
-  );
+  const openBtn = button(p.isOpen ? 'Chuyển tới' : 'Mở', () => api.open(p.id), 'primary');
+  const editBtn = button('Sửa', () => { editingId = p.id; return refresh(); });
+  if (p.deletingAt) {
+    for (const b of [openBtn, editBtn]) { b.disabled = true; b.title = 'Hồ sơ xóa chưa xong'; }
+  }
+  actions.append(openBtn, editBtn, del);
   const actionsTd = cell();
   actionsTd.append(actions);
 

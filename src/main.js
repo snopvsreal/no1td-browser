@@ -98,7 +98,15 @@ function hardenSession(ses) {
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
 }
 
+// Khi app đang thoát, trang web không được dùng beforeunload để hủy việc thoát (nếu hủy được, app sẽ kẹt ở
+// trạng thái đã ngừng nhận thao tác). Ngoài lúc thoát, trang vẫn hỏi người dùng như bình thường.
+let appQuitting = false;
+function allowUnloadWhenQuitting(wc) {
+  wc.on('will-prevent-unload', (event) => { if (appQuitting) event.preventDefault(); });
+}
+
 function hardenWebContents(wc, profile) {
+  allowUnloadWhenQuitting(wc);
   wc.on('will-navigate', (event, url) => {
     if (!isWebUrl(url)) event.preventDefault();
   });
@@ -339,6 +347,7 @@ function createManagerWindow() {
   wc.on('will-navigate', (event) => event.preventDefault()); // trang quản lý không bao giờ rời đi
   wc.on('will-attach-webview', (event) => event.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  allowUnloadWhenQuitting(wc);
   managerWin.on('closed', () => { managerWin = null; });
   managerWin.loaded = managerWin.loadFile(MANAGER_HTML);
   return managerWin;
@@ -378,6 +387,13 @@ function openStoreOrExit() {
   const seeded = seedLegacyProfiles(profileStore);
   if (seeded.length) console.log(`[no1td] tạo sẵn ${seeded.length} hồ sơ từ đợt 0: ${seeded.map((p) => p.name).join(', ')}`);
   profileService = createProfileService(profileStore, runtime);
+  // Làm tiếp các lượt xóa dở từ lần chạy trước (lỗi hoặc app thoát giữa chừng).
+  profileService.resumePendingDeletions().then((res) => {
+    for (const r of res) {
+      if (!r.ok) console.error('[no1td] xóa tiếp hồ sơ thất bại:', r.id, r.error);
+    }
+    if (res.length) notifyManager();
+  });
   return true;
 }
 
@@ -481,11 +497,16 @@ app.whenReady().then(async () => {
   registerManagerIpc();
   buildMenu();
 
-  let flushed = false;
+  // Một luồng thoát duy nhất: chặn thao tác mới, chờ xóa dở + ghi dữ liệu, rồi mới đóng SQLite (will-quit).
+  let quitState = 'running'; // running -> stopping -> done
   app.on('before-quit', (event) => {
-    if (flushed) return;
+    if (quitState === 'done') return;
     event.preventDefault();
-    flushAll([...openProfiles.values()].map((e) => e.ses)).finally(() => { flushed = true; app.quit(); });
+    if (quitState === 'stopping') return;
+    quitState = 'stopping';
+    appQuitting = true;
+    Promise.allSettled([profileService.shutdown(), flushAll([...openProfiles.values()].map((e) => e.ses))])
+      .finally(() => { quitState = 'done'; app.quit(); });
   });
 
   if (TEST_PHASE !== 'manager') {

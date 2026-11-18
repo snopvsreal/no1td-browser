@@ -1,5 +1,17 @@
 # Kết quả kiểm tra
 
+## Lượt 4 — 18/11/2026 (sửa lỗi M1 theo Codex, kế hoạch tổng thể v1.4)
+
+macOS 27.2 (arm64) · Node.js 26.13.0 · Electron 45.3.3
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run test:node` | **Đạt 33/33** (thêm: xóa đồng thời, xóa lỗi giữa chừng, app thoát giữa lúc xóa, xóa song song với vòng tự xóa, `shutdown()`, schema v3). |
+| `npm run test:electron` | **Đạt 66/66, 0 SKIP**. |
+| `npm run test:manager` | **Đạt 29/29**. |
+| Lỗi M1 do Codex phát hiện | Đã sửa: mở/sửa khi đang xóa; xóa dở (schema v3 `deleting_at`, tự xóa tiếp khi khởi động); dọn hai lần; thoát app chạy đua với xóa; trang web hủy thoát bằng `beforeunload`. |
+| Chưa kiểm tra | Luồng thoát Electron (`before-quit`, `will-prevent-unload`) chưa có kiểm thử tự động, chỉ kiểm bằng đọc mã. Chưa chạy trên Windows. |
+
 ## Lượt 3 — 17/11/2026 (Claude Code: nghiệm thu đợt 0, làm đợt 1)
 
 macOS 27.2 (arm64) · Node.js 26.13.0 · Electron 45.3.3 · chạy từ terminal thường (không sandbox Codex)

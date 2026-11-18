@@ -46,6 +46,13 @@ const MIGRATIONS = Object.freeze([
       `);
     },
   }),
+  Object.freeze({
+    version: 3,
+    description: 'trạng thái đang xóa bền vững (xóa dở do lỗi hoặc thoát app được làm tiếp)',
+    up(db) {
+      db.exec('ALTER TABLE profiles ADD COLUMN deleting_at TEXT;');
+    },
+  }),
 ]);
 
 const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
@@ -137,6 +144,7 @@ function rowToProfile(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastOpenedAt: row.last_opened_at ?? null,
+    deletingAt: row.deleting_at ?? null,
   };
 }
 
@@ -175,6 +183,8 @@ function openProfileStore(file, { now = () => new Date().toISOString() } = {}) {
     update: db.prepare(`UPDATE profiles SET name = :name, notes = :notes, last_opened_at = :lastOpenedAt,
                         updated_at = :ts WHERE id = :id`),
     remove: db.prepare('DELETE FROM profiles WHERE id = ?'),
+    markDeleting: db.prepare('UPDATE profiles SET deleting_at = :ts WHERE id = :id'),
+    listDeleting: db.prepare('SELECT * FROM profiles WHERE deleting_at IS NOT NULL ORDER BY created_at, rowid'),
   };
 
   return {
@@ -226,6 +236,12 @@ function openProfileStore(file, { now = () => new Date().toISOString() } = {}) {
       });
       return rowToProfile(stmt.get.get(cur.id));
     },
+
+    // Đánh dấu "đang xóa" TRƯỚC khi dọn dữ liệu; ghi xuống đĩa nên còn sau khi app thoát.
+    markDeleting(id) {
+      return stmt.markDeleting.run({ id: String(id), ts: now() }).changes > 0;
+    },
+    listDeleting: () => stmt.listDeleting.all().map(rowToProfile),
 
     // Chỉ xóa metadata; KHÔNG xóa thư mục partition trên đĩa.
     deleteProfile: (id) => stmt.remove.run(String(id)).changes > 0,

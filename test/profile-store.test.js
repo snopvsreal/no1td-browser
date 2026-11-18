@@ -39,8 +39,8 @@ function columns(file) {
 }
 
 test('migration: danh sách version liên tục, bản mới nhất = 2', () => {
-  assert.deepEqual(MIGRATIONS.map((m) => m.version), [1, 2]);
-  assert.equal(LATEST_SCHEMA_VERSION, 2);
+  assert.deepEqual(MIGRATIONS.map((m) => m.version), [1, 2, 3]);
+  assert.equal(LATEST_SCHEMA_VERSION, 3);
   assert.equal(defaultProfileDbPath('/tmp/ud'), path.join('/tmp/ud', DB_FILE_NAME));
 });
 
@@ -53,7 +53,7 @@ test('CSDL mới: tạo tệp trên đĩa, schema ở bản mới nhất, mở l
   s.close(); // gọi lần hai không lỗi
   assert.ok(fs.existsSync(file));
   assert.deepEqual(columns(file),
-    ['id', 'name', 'partition', 'created_at', 'updated_at', 'notes', 'last_opened_at']);
+    ['id', 'name', 'partition', 'created_at', 'updated_at', 'notes', 'last_opened_at', 'deleting_at']);
 
   const { DatabaseSync } = loadSqlite();
   const db = new DatabaseSync(file);
@@ -70,6 +70,7 @@ test('CRUD tối thiểu', (t) => {
   assert.deepEqual(a, {
     id: a.id, name: 'Hồ sơ A', partition: 'persist:no1td-profile-a', notes: '',
     createdAt: '2026-11-17T00:00:00.000Z', updatedAt: '2026-11-17T00:00:00.000Z', lastOpenedAt: null,
+    deletingAt: null,
   });
   assert.match(a.id, /^[0-9a-f-]{36}$/);
 
@@ -141,7 +142,7 @@ test('lưu qua lần mở lại: đóng, mở lại, sửa, đóng, mở lại',
   assert.equal(s3.getProfile(a.id), null);
 });
 
-test('nâng cấp schema v1 -> v2 giữ nguyên dữ liệu cũ', (t) => {
+test('nâng cấp schema v1 -> mới nhất giữ nguyên dữ liệu cũ', (t) => {
   const file = tempDbFile(t);
   fs.mkdirSync(path.dirname(file), { recursive: true });
 
@@ -156,17 +157,18 @@ test('nâng cấp schema v1 -> v2 giữ nguyên dữ liệu cũ', (t) => {
   assert.deepEqual(columns(file), ['id', 'name', 'partition', 'created_at', 'updated_at']);
 
   const s = openProfileStore(file);
-  assert.equal(s.schemaVersion(), 2);
+  assert.equal(s.schemaVersion(), LATEST_SCHEMA_VERSION);
   assert.deepEqual(s.getProfile('legacy-a'), {
     id: 'legacy-a', name: 'Hồ sơ A', partition: 'persist:no1td-profile-a', notes: '',
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', lastOpenedAt: null,
+    deletingAt: null,
   });
   s.updateProfile('legacy-a', { notes: 'dùng cột mới v2' });
   s.close();
 
   const again = openProfileStore(file);
   t.after(() => again.close());
-  assert.equal(again.schemaVersion(), 2);
+  assert.equal(again.schemaVersion(), LATEST_SCHEMA_VERSION);
   assert.equal(again.getProfile('legacy-a').notes, 'dùng cột mới v2');
 });
 
@@ -182,7 +184,21 @@ test('migration lỗi được rollback: user_version và schema không đổi',
   assert.throws(() => migrate(db), /migration v1 thất bại/);
   assert.equal(getSchemaVersion(db), 0);
   assert.deepEqual(db.prepare('PRAGMA table_info(profiles)').all().map((c) => c.name), ['x']);
-  assert.throws(() => migrate(db, { targetVersion: 3 }), RangeError);
+  assert.throws(() => migrate(db, { targetVersion: LATEST_SCHEMA_VERSION + 1 }), RangeError);
+});
+
+test('markDeleting/listDeleting: trạng thái đang xóa ghi xuống đĩa', (t) => {
+  const file = tempDbFile(t);
+  const s1 = openProfileStore(file, { now: fakeClock() });
+  const a = s1.createProfile({ name: 'A' });
+  s1.createProfile({ name: 'B' });
+  assert.equal(s1.markDeleting(a.id), true);
+  assert.equal(s1.markDeleting('khong-co'), false);
+  s1.close();
+  const s2 = openProfileStore(file);
+  t.after(() => s2.close());
+  assert.deepEqual(s2.listDeleting().map((p) => p.name), ['A']);
+  assert.ok(s2.getProfile(a.id).deletingAt);
 });
 
 test('từ chối mở CSDL có schema mới hơn bản đang chạy, không sửa tệp', (t) => {
