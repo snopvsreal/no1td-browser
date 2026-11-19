@@ -14,10 +14,20 @@
 # (bị dừng khi kết thúc hoặc khi -KhoiPhuc); thêm sự kiện 5156/5157 vào nhật ký Security; tệp trong .spike-data\b2b-<thời điểm>\.
 # Mã thoát: 0 = đo xong, độ phủ ĐẠT; 2 = đo xong, CHƯA CHỨNG MINH; 1 = không chạy/buổi đo lỗi (đã khôi phục); 4 = KHÔI PHỤC CHƯA XONG.
 
+#
+# B4 (kế hoạch con docs/plans/M2_B4_RANH_GIOI_MANG.md, quyết định Q1) — thêm, đều TÙY CHỌN (không có thì chạy đúng như B2b):
+#   -HangXomV6Mac <aa-bb-cc-dd-ee-ff>  MAC card Wi-Fi của Mac: tạm thêm bản ghi hàng xóm IPv6 tĩnh cho -IpMayDichV6 (router chặn dò
+#        tìm IPv6 giữa hai máy Wi-Fi). Bước 4 của danh sách đổi tạm; đã có bản ghi tĩnh khác cho địa chỉ đó => dừng, không đè.
+#        Khôi phục: gỡ đúng bản ghi buổi đo đã thêm, đọc lại xác nhận. (Phía Mac: Claude trên Mac thêm/gỡ bằng sudo ndp.)
+#   -KichBan <tệp .js trong tools\ hoặc spike\>  kịch bản đo trình duyệt chạy SAU lưu lượng đối chứng (độ phủ được kiểm lại ngay
+#        trong buổi), nhận: --thu-muc=<thư mục buổi đo> --may-dich=<IPv4> [--may-dich-v6=<IPv6>]. Mã thoát khác 0 => buổi đo lỗi.
+
 [CmdletBinding()]
 param(
   [string]$IpMayDich,
   [string]$IpMayDichV6,
+  [string]$HangXomV6Mac,
+  [string]$KichBan,
   [string]$VungDns = 'thu.no1td',
   [int]$CongHttp = 8080, [int]$CongHttps = 8443, [int]$CongStun = 3478, [int]$CongDns = 53, [int]$CongQuic = 443,
   [int]$CongBay = 47999,
@@ -59,6 +69,11 @@ function CoTruong($o, [string[]]$ten) { foreach ($t in $ten) { if (-not ($o.PSOb
 function TrangThaiHopLe($tt) {
   if (-not $tt -or -not $tt.thuMuc -or -not $tt.buoc -or -not $tt.dnsGoc -or -not $tt.dnsGoc.guid) { return $false }
   foreach ($k in 'dns', 'kiemToan', 'pktmon') { if ($tt.buoc.$k -isnot [bool]) { return $false } }
+  # Bước hàng xóm IPv6 (B4) là tùy chọn: tệp của B2b không có trường này. CÓ thì phải đủ thông tin để gỡ.
+  if ($tt.buoc.PSObject.Properties.Name -contains 'hangXom') {
+    if ($tt.buoc.hangXom -isnot [bool]) { return $false }
+    if ($tt.buoc.hangXom -and (-not $tt.hangXom -or -not $tt.hangXom.ip -or -not $tt.hangXom.mac -or -not $tt.hangXom.guid)) { return $false }
+  }
   if ($null -eq $tt.kiemToanGoc -or "$($tt.kiemToanGoc)" -notmatch '^[0-3]$') { return $false }
   # Cấu hình DNS gốc phải đủ cả IPv4 và IPv6 (đặt tay + đang dùng); thiếu => không biết trả về gì => không dùng.
   foreach ($k in 'v4', 'v6') {
@@ -133,6 +148,37 @@ function KhoiPhucDns($dnsGoc) {
     if ($sai.Count -eq 0) { break }
   }
   return $sai
+}
+
+# ---------------------------------------------------------------- hàng xóm IPv6 tĩnh (B4, Q1)
+function ChuanMac([string]$m) { return ($m.Trim().ToUpper() -replace ':', '-') }
+# Bản ghi hàng xóm cho $ip trên card: $null nếu không có; @{ mac; state } nếu có. Lỗi truy vấn => ném (không đoán).
+function DocHangXom($card, [string]$ip) {
+  $n = @(Get-NetNeighbor -InterfaceIndex $card.ifIndex -AddressFamily IPv6 -ErrorAction Stop | Where-Object { $_.IPAddress -eq $ip })
+  if ($n.Count -eq 0) { return $null }
+  return @{ mac = (ChuanMac "$($n[0].LinkLayerAddress)"); state = "$($n[0].State)" }
+}
+# Gỡ bản ghi buổi đo đã thêm. Trạng thái trước buổi đo: KHÔNG có bản ghi tĩnh nào cho địa chỉ này (buổi đo dừng trước khi thêm
+# nếu có) — bản ghi ĐỘNG có sẵn là bộ nhớ đệm do Windows tự học lại, không cần khôi phục. Vì vậy trạng thái đúng sau khôi phục
+# là: KHÔNG còn bản ghi TĨNH nào cho địa chỉ đó. Còn bản ghi tĩnh (của buổi đo không gỡ được, hay một bản ghi tĩnh lạ) => LỖI,
+# không bao giờ báo đã khôi phục. Chỉ tự gỡ bản ghi tĩnh đúng MAC buổi đo; bản ghi tĩnh khác MAC: báo, để người dùng xem.
+# (Bản ghi tĩnh trùng cả IP lẫn MAC do một tác nhân khác tạo đúng lúc buổi đo bị ngắt quanh lệnh thêm: không phân biệt được —
+#  giới hạn đã chấp nhận; thực tế chỉ buổi đo tạo bản ghi này.)
+function GoHangXom($hx) {
+  $card = CardTheoGuid $hx.guid
+  if (-not $card) { return @("không thấy card có GUID $($hx.guid) — gỡ tay: netsh interface ipv6 delete neighbors `"<tên card>`" $($hx.ip)") }
+  $nay = DocHangXom $card $hx.ip
+  if ($nay -and $nay.state -eq 'Permanent' -and $nay.mac -eq $hx.mac) {
+    $r = ChayNgoai 'netsh' @('interface', 'ipv6', 'delete', 'neighbors', $card.Name, $hx.ip)
+    if (-not $r.Ok) { return @("netsh delete neighbors: $($r.Out)") }
+  }
+  Start-Sleep -Milliseconds 300
+  $sau = DocHangXom $card $hx.ip
+  if ($sau -and $sau.state -eq 'Permanent') {
+    if ($sau.mac -eq $hx.mac) { return @("bản ghi hàng xóm tĩnh $($hx.ip) vẫn còn") }
+    return @("có bản ghi hàng xóm TĨNH lạ cho $($hx.ip) (MAC $($sau.mac)) — không phải trạng thái trước buổi đo; xem tay: netsh interface ipv6 show neighbors")
+  }
+  return @()
 }
 
 # ---------------------------------------------------------------- kiểm toán: giá trị mục Filtering Platform Connection
@@ -211,6 +257,15 @@ function KhoiPhucTatCa($tt, [switch]$tatCa) {
       if ($nay -ne [int]$tt.kiemToanGoc) { $loi += "kiểm toán WFP: gốc $($tt.kiemToanGoc), nay $nay" }
       else { Dat "Kiểm toán Filtering Platform Connection về giá trị gốc ($($tt.kiemToanGoc))" }
     } catch { $loi += "kiểm toán WFP: $_" }
+  }
+  # Hàng xóm IPv6: gỡ khi buổi đo đã (hoặc sắp) thêm; dùng bản sao thì gỡ nếu có thông tin (GoHangXom chỉ gỡ đúng bản ghi tĩnh
+  # cùng MAC, và không bao giờ gỡ bản ghi có từ trước buổi đo — trường hợp đó buổi đo đã dừng trước khi thêm).
+  if (($tt.buoc.PSObject.Properties.Name -contains 'hangXom') -and ($tt.buoc.hangXom -or ($tatCa -and $tt.hangXom))) {
+    try {
+      $sai = GoHangXom $tt.hangXom
+      if ($sai.Count) { $loi += "hàng xóm IPv6: $($sai -join '; ')" }
+      else { Dat "Bản ghi hàng xóm IPv6 tĩnh $($tt.hangXom.ip) đã gỡ (đọc lại xác nhận)" }
+    } catch { $loi += "hàng xóm IPv6: $_" }
   }
   if ($tt.buoc.dns -or $tatCa) {
     try {
@@ -303,6 +358,23 @@ try {
 try { $null = Invoke-WebRequest -Uri "$hMayDich/nhat-ky.jsonl?tu=$([uri]::EscapeDataString((Get-Date).ToUniversalTime().ToString('o')))" -TimeoutSec 5 -UseBasicParsing; Dat 'Máy đích cho máy này tải nhật ký' }
 catch { Loi 'Máy đích chưa cho tải nhật ký: chạy máy đích với --cho-tai-nhat-ky-tu=<IPv4 máy này>'; $sanSang = $false }
 if (Get-NetTCPConnection -LocalPort $CongBay -State Listen -ErrorAction SilentlyContinue) { Loi "Cổng bẫy $CongBay đang bị dùng"; $sanSang = $false } else { Dat "Cổng bẫy $CongBay trống" }
+$hangXomCu = $null
+if ($HangXomV6Mac) {
+  if (-not $IpMayDichV6) { Loi '-HangXomV6Mac cần -IpMayDichV6'; $sanSang = $false }
+  elseif ((ChuanMac $HangXomV6Mac) -notmatch '^([0-9A-F]{2}-){5}[0-9A-F]{2}$') { Loi '-HangXomV6Mac phải có dạng aa-bb-cc-dd-ee-ff'; $sanSang = $false }
+  elseif ($card) {
+    try {
+      $hangXomCu = DocHangXom $card $IpMayDichV6
+      if ($hangXomCu -and $hangXomCu.state -eq 'Permanent') { Loi "Đã có bản ghi hàng xóm TĨNH cho $IpMayDichV6 ($($hangXomCu.mac)) từ trước — không ghi đè, không gỡ. Gỡ tay rồi chạy lại."; $sanSang = $false }
+      else { Dat "Hàng xóm IPv6: chưa có bản ghi tĩnh cho Mac (hiện: $(if ($hangXomCu) { $hangXomCu.state } else { 'không có' }))" }
+    } catch { Loi "Không đọc được bảng hàng xóm IPv6: $_"; $sanSang = $false }
+  }
+}
+if ($KichBan) {
+  $kb = Join-Path $Goc $KichBan
+  if (-not ($KichBan -match '^(tools|spike)[\\/][A-Za-z0-9_\\/-]+\.js$') -or -not (Test-Path -LiteralPath $kb)) { Loi "-KichBan phải là tệp .js có thật trong tools\ hoặc spike\: $KichBan"; $sanSang = $false }
+  else { Dat "Kịch bản đo trình duyệt: $KichBan" }
+}
 if ($admin) {
   $pkChay = PhienPktmonDangChay
   if ($pkChay -eq $true) { Loi 'pktmon đang ghi cho việc khác (phiên PktMon đang chạy) — không can thiệp'; $sanSang = $false }
@@ -316,6 +388,8 @@ Muc 'Buổi đo sẽ TẠM THỜI đổi (và khôi phục, đọc lại để x
 Write-Host "  1. DNS card '$(if ($card) { $card.Name })' -> $IpMayDich$(if ($IpMayDichV6) { ", $IpMayDichV6" }) (~1 phút; lúc đó không duyệt web được)"
 Write-Host '  2. Bật kiểm toán Filtering Platform Connection (5156/5157); sau đó đặt CHỈ mục này về giá trị gốc'
 Write-Host '  3. pktmon ghi gói tin trên card mạng (tệp trong .spike-data, không lên git)'
+if ($HangXomV6Mac) { Write-Host "  4. Bản ghi hàng xóm IPv6 tĩnh $IpMayDichV6 -> $(ChuanMac $HangXomV6Mac) trên card '$(if ($card) { $card.Name })' (mất khi khởi động lại; buổi đo tự gỡ)" }
+if ($KichBan) { Write-Host "  Sau lưu lượng đối chứng: chạy kịch bản $KichBan (cửa sổ trình duyệt có thể hiện lên)" }
 Write-Host '  Tác dụng phụ: xóa bộ nhớ đệm DNS; chạy bẫy loopback (node) trong lúc đo; thêm sự kiện vào nhật ký Security'
 if ($ChiKiemTra) {
   Write-Host ''
@@ -335,6 +409,10 @@ $tt = [ordered]@{
   dnsGoc = (DocDns $card); kiemToanGoc = (DocKiemToan $thuMuc 'kiem-toan-goc.csv')
   pktmonSapBat = $false; pktmonNhanDienDuoc = $null; pktmonStatusCoTep = $null; pktmonDangDung = $false; pktmonDaDung = $false; bayPid = $null
 }
+if ($HangXomV6Mac) {
+  $tt.buoc.hangXom = $false
+  $tt.hangXom = [ordered]@{ guid = "$($card.InterfaceGuid)"; ip = $IpMayDichV6; mac = (ChuanMac $HangXomV6Mac); truoc = $(if ($hangXomCu) { $hangXomCu.state } else { $null }) }
+}
 function LuuTrangThai { GhiNguyenTu $TepTrangThai $tt; GhiNguyenTu (Join-Path $tt.thuMuc 'trang-thai.json') $tt }
 LuuTrangThai
 Dat "Đã lưu trạng thái gốc (kiểm toán WFP gốc = $($tt.kiemToanGoc)): $thuMuc"
@@ -352,6 +430,17 @@ try {
   Set-DnsClientServerAddress -InterfaceIndex $card.ifIndex -ServerAddresses $dnsMoi
   Clear-DnsClientCache
   Dat "DNS -> $($dnsMoi -join ', ')"
+  if ($HangXomV6Mac) {
+    # Kiểm lại NGAY trước khi thêm (bản ghi tĩnh có thể vừa xuất hiện sau bước kiểm tra trước): có => dừng, không đè.
+    $truocThem = DocHangXom $card $IpMayDichV6
+    if ($truocThem -and $truocThem.state -eq 'Permanent') { throw "bản ghi hàng xóm tĩnh cho $IpMayDichV6 vừa xuất hiện ($($truocThem.mac)) — không ghi đè" }
+    $tt.buoc.hangXom = $true; LuuTrangThai   # ghi "sắp thêm" TRƯỚC khi thêm
+    $r = ChayNgoai 'netsh' @('interface', 'ipv6', 'add', 'neighbors', $card.Name, $IpMayDichV6, $tt.hangXom.mac, 'store=active')
+    if (-not $r.Ok) { throw "netsh add neighbors: $($r.Out)" }
+    $nay = DocHangXom $card $IpMayDichV6
+    if (-not $nay -or $nay.state -ne 'Permanent' -or $nay.mac -ne $tt.hangXom.mac) { throw 'thêm bản ghi hàng xóm IPv6 nhưng đọc lại không thấy đúng' }
+    Dat "Hàng xóm IPv6 tĩnh $IpMayDichV6 -> $($tt.hangXom.mac)"
+  }
   # Một chuỗi đối số có nháy kép: đường dẫn có dấu cách không bị tách, và dòng lệnh chứa nguyên thư mục buổi đo (để tìm lại).
   $bay = Start-Process -FilePath 'node' -ArgumentList "tools/test-net/bay-loopback.js --cong=$CongBay `"--nhat-ky=$(Join-Path $thuMuc 'bay-loopback.jsonl')`"" -PassThru -WindowStyle Hidden
   $tt.bayPid = $bay.Id; LuuTrangThai
@@ -383,6 +472,13 @@ try {
   if ($IpMayDichV6) { $a += "--may-dich-v6=$IpMayDichV6" }
   & node @a
   if ($LASTEXITCODE -ne 0) { throw 'doi-chung.js lỗi' }
+  if ($KichBan) {
+    Muc "Kịch bản đo trình duyệt ($KichBan)"
+    $a = @($KichBan, "--thu-muc=$thuMuc", "--may-dich=$IpMayDich")
+    if ($IpMayDichV6) { $a += "--may-dich-v6=$IpMayDichV6" }
+    & node @a
+    if ($LASTEXITCODE -ne 0) { throw "kịch bản $KichBan lỗi (mã $LASTEXITCODE)" }
+  }
   Start-Sleep -Seconds 3
   $tKetThuc = Get-Date
   $tt.pktmonDangDung = $true; LuuTrangThai   # ghi "đang dừng" TRƯỚC: bị ngắt sau đây thì khôi phục không mặc định dừng phiên khác
@@ -403,7 +499,8 @@ try {
     $d = @{}; foreach ($x in ([xml]$e.ToXml()).Event.EventData.Data) { $d[$x.Name] = $x.'#text' }
     if ($d.Direction -ne '%%14593') { continue } # chỉ kết nối ra
     [ordered]@{ id = $e.Id; t = [long]([DateTimeOffset]$e.TimeCreated).ToUnixTimeMilliseconds(); ung = $d.Application
-      src = $d.SourceAddress; congNguon = [int]$d.SourcePort; dich = $d.DestAddress; congDich = [int]$d.DestPort; giaoThuc = [int]$d.Protocol }
+      src = $d.SourceAddress; congNguon = [int]$d.SourcePort; dich = $d.DestAddress; congDich = [int]$d.DestPort; giaoThuc = [int]$d.Protocol
+      pid = [int]$d.ProcessID }   # PID tiến trình (B4: quy kết nối cho vai trò theo PID của phiên, không chỉ theo đường dẫn)
   }
   [IO.File]::WriteAllText((Join-Path $thuMuc 'wfp.json'), (ConvertTo-Json @($wfp) -Depth 3), $Utf8)
   Dat "$(@($wfp).Count) sự kiện WFP chiều ra (trên $($ev.Count) sự kiện)"

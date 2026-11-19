@@ -8,6 +8,7 @@
 //   node tools/test-net/proxy-thu.js --loai=http   --cong=18080 --ten=proxy-1 [--chi-nhan-tu=192.168.1.10]
 //   node tools/test-net/proxy-thu.js --loai=https  --cong=18443 --ten=proxy-2
 //   node tools/test-net/proxy-thu.js --loai=socks5 --cong=11080 --ten=proxy-3
+//   thêm --anh-xa=thu.no1td=<IP máy đích> để proxy đưa tên vùng thử về máy đích (B4)
 //
 // Thông tin đăng nhập: .spike-secrets/proxy-thu.json, mỗi --ten một cặp tên/mật khẩu GIẢ sinh ngẫu nhiên lần đầu.
 // Tệp này bị .gitignore chặn, không gửi Codex, không gõ vào khung chat. Proxy thật (nếu mua) chủ dự án tự nhập vào đó.
@@ -47,9 +48,20 @@ function tachDich(chuoi, congMacDinh) {
   return { host: m[1], cong };
 }
 
-// taoProxy({ loai, host, cong, dangNhap: { ten, matKhau }, nhatKy, chiNhanTu: [ip], chungThu })
+// taoProxy({ loai, host, cong, dangNhap: { ten, matKhau }, nhatKy, chiNhanTu: [ip], chungThu, anhXaTen })
+//   anhXaTen: { 'thu.no1td': '192.168.1.10' } — tên bằng hoặc kết thúc bằng '.<khóa>' được proxy phân giải thành IP đó
+//   (B4: trình duyệt thử chỉ gửi TÊN cho cầu; proxy thử trên Mac đưa tên vùng thử về máy đích). Không khớp: phân giải bình thường.
 //   -> { batDau(): Promise<cong>, dung(): Promise, ngatHet() }
-function taoProxy({ loai, host = '127.0.0.1', cong = 0, dangNhap, nhatKy, chiNhanTu = [], chungThu = null }) {
+function taoProxy({ loai, host = '127.0.0.1', cong = 0, dangNhap, nhatKy, chiNhanTu = [], chungThu = null, anhXaTen = {} }) {
+  const anhXa = Object.entries(anhXaTen).map(([k, v]) => {
+    if (!phanTichDiaChi(v).ho) throw new Error('proxy-thu: anhXaTen[' + k + '] không phải IP: ' + v);
+    return [k.toLowerCase().replace(/[.]$/, ''), phanTichDiaChi(v).ip];
+  });
+  const phanGiai = (h) => {
+    const t = String(h).toLowerCase().replace(/[.]$/, '');
+    const m = anhXa.find(([k]) => t === k || t.endsWith('.' + k));
+    return m ? m[1] : h;
+  };
   if (!['http', 'https', 'socks5'].includes(loai)) throw new Error(`proxy-thu: loại không hỗ trợ: ${loai}`);
   if (!dangNhap || !dangNhap.ten || !dangNhap.matKhau) throw new Error('proxy-thu: thiếu thông tin đăng nhập');
   if (!nhatKy) throw new Error('proxy-thu: thiếu nhatKy');
@@ -79,7 +91,7 @@ function taoProxy({ loai, host = '127.0.0.1', cong = 0, dangNhap, nhatKy, chiNha
   }
 
   function noiToi(dich, ip, onOk, onLoi) {
-    const ra = net.connect({ host: dich.host, port: dich.cong });
+    const ra = net.connect({ host: phanGiai(dich.host), port: dich.cong });
     theoDoi(ra);
     ra.once('connect', () => {
       nhatKy.ghi('proxy', { ip, loai, suKien: 'noi-dich', dich: `${dich.host}:${dich.cong}`, diaChiDich: ra.remoteAddress });
@@ -105,7 +117,7 @@ function taoProxy({ loai, host = '127.0.0.1', cong = 0, dangNhap, nhatKy, chiNha
       const dauRa = { ...req.headers };
       delete dauRa['proxy-authorization'];
       delete dauRa['proxy-connection'];
-      const di = http.request({ host: u.hostname.replace(/^\[|\]$/g, ''), port: u.port || 80, method: req.method, path: `${u.pathname}${u.search}`, headers: dauRa }, (r) => {
+      const di = http.request({ host: phanGiai(u.hostname.replace(/^\[|\]$/g, '')), port: u.port || 80, method: req.method, path: `${u.pathname}${u.search}`, headers: dauRa }, (r) => {
         nhatKy.ghi('proxy', { ip, loai, suKien: 'noi-dich', dich: `${u.hostname}:${u.port || 80}`, diaChiDich: r.socket.remoteAddress });
         res.writeHead(r.statusCode, r.headers);
         r.pipe(res);
@@ -267,7 +279,9 @@ async function chayDongLenh() {
   let p;
   let cong;
   try {
-    p = taoProxy({ loai, host, cong: Number(ts.cong || 0), dangNhap, nhatKy, chiNhanTu, chungThu: ct });
+    // --anh-xa=thu.no1td=192.168.1.10[,ten2=ip2]
+    const anhXaTen = Object.fromEntries(String(ts['anh-xa'] || '').split(',').filter(Boolean).map((x) => { const i = x.indexOf('='); return [x.slice(0, i), x.slice(i + 1)]; }));
+    p = taoProxy({ loai, host, cong: Number(ts.cong || 0), dangNhap, nhatKy, chiNhanTu, chungThu: ct, anhXaTen });
     cong = await p.batDau();
   } catch (err) {
     console.error(`Không mở được proxy: ${err.message}`);

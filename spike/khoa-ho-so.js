@@ -46,12 +46,20 @@ function opsWindows() {
   return {
     trangThai: (id) => goi('--kiem', id), // song | chet | khac | khong-biet
     giet: (id) => goi('--giet', id),      // da-giet | chet | khac | khong-chet | khong-biet
+    dongLichSu: (id) => goi('--dong', id), // da-gui-dong | khong-co-cua-so | chet | khac | khong-biet (WM_CLOSE qua handle đã kiểm)
     // Chromium trên Windows mở <thư mục>/lockfile độc quyền khi đang chạy. true (còn giữ) | false (không) | null (không biết)
+    // Chromium mở lockfile với "xóa khi đóng": ngay sau khi tiến trình bị dừng, tệp ở trạng thái CHỜ XÓA vài chục ms — mở lúc đó
+    // bị từ chối (EPERM) dù không còn ai giữ (gặp 19/11/2026, B4b: mở lại ngay sau khi Job được dọn). Vì vậy thử lại tới 2 giây;
+    // Chromium còn sống thật thì tệp vẫn bị giữ suốt 2 giây => vẫn trả true (không làm yếu kiểm tra).
     chromiumGiuThuMuc(userDataDir) {
-      try { const fd = fs.openSync(`${userDataDir}\\lockfile`, 'r+'); fs.closeSync(fd); return false; } catch (e) {
-        if (e.code === 'ENOENT') return false; // Chromium tạo lockfile ngay khi khởi động; không có tệp = không có Chromium dùng thư mục
-        if (e.code === 'EBUSY' || e.code === 'EPERM' || e.code === 'EACCES') return true;
-        return null;
+      const ngu = new Int32Array(new SharedArrayBuffer(4));
+      for (let lan = 0; ; lan += 1) {
+        try { const fd = fs.openSync(`${userDataDir}\\lockfile`, 'r+'); fs.closeSync(fd); return false; } catch (e) {
+          if (e.code === 'ENOENT') return false; // Chromium tạo lockfile ngay khi khởi động; không có tệp = không có Chromium dùng thư mục
+          if (e.code !== 'EBUSY' && e.code !== 'EPERM' && e.code !== 'EACCES') return null;
+          if (lan >= 20) return true;
+          Atomics.wait(ngu, 0, 0, 100);
+        }
       }
     },
     // Hậu duệ CÒN SỐNG của một tiến trình (gốc có thể đã chết): theo PID cha + thời điểm tạo (con tạo SAU cha — PID cha bị

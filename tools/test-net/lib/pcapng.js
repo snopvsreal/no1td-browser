@@ -169,6 +169,7 @@ function docGoi(du, kieuLienKet, kieuKhung = 'ethernet', kiemMoHo = true) {
   if (goi.giaoThuc === 'tcp') {
     const co = du[t + 13];
     goi.syn = Boolean(co & 0x02) && !(co & 0x10);
+    goi.seq = du.readUInt32BE(t + 4); // số thứ tự: SYN gửi lại giữ nguyên, lần thử kết nối mới có số khác (B4c)
   }
   if (goi.giaoThuc === 'udp' && (goi.congDich === 53 || goi.congNguon === 53)) {
     const q = docDns(du.subarray(t + 8, hetL4));

@@ -1,5 +1,163 @@
 # Kết quả kiểm tra
 
+## Lượt 14 — 19/11/2026 (M2 bước B4d: cấu hình đối chứng; quyền hộp cát của CfT)
+
+Tệp mới: `spike/doi-chung-trinh-duyet.js` (MÃ ĐỐI CHỨNG cố ý không an toàn, mọi hàm đòi `khongAnToan: 'DOI-CHUNG'`), `spike/app-doi-chung.js`,
+`spike/thu-doi-chung.js` (Chrome thật), `test/spike/doi-chung-tach.test.js` (trong `npm test`). Sửa: `spike/tai-cft.js` (quyền hộp
+cát), `spike/phien-mang.js` + `spike/thu-phien-mang.js` (phát hiện lỗi hộp cát), `spike/job/no1td-job.cs` (chế độ `--dong`: WM_CLOSE qua
+handle đã kiểm danh tính), `spike/khoa-ho-so.js` (`opsWindows.dongLichSu`), `tools/test-net/lib/net-log.js` (`tcpKetNoi`),
+`test/process-probe.test.js` (sửa phép thử cũ M1 trượt ngẫu nhiên — xem dưới).
+
+**Phát hiện quan trọng — hộp cát dịch vụ mạng của CfT không chạy:** bản Chrome for Testing giải nén tay chỉ có quyền của tài khoản;
+tiến trình hộp cát (AppContainer) không đọc được `chrome.exe` ⇒ Chromium báo "Sandbox cannot access executable" và "Network service
+crashed, restarting" liên tục. Các lần đo B3/B4b trước đó đã chạy trong tình trạng này. Sửa: `capQuyenHopCat` cấp CHỈ đọc + chạy cho
+SID `S-1-15-2-1`, `S-1-15-2-2` trên thư mục CfT (như bộ cài Chrome làm), kiểm quyền hữu hiệu theo SID trên `chrome.exe` và một DLL (từ chối
+nếu có quy tắc Deny); `cftDaKiem()` tự kiểm/cấp mỗi lần. Đã thử: gỡ quyền ⇒ lỗi hộp cát hiện ra và được phiên bắt (qua trợ giúp Job);
+cấp lại ⇒ hết lỗi, trang tải ngay. **Chạy lại B4b sau khi sửa: ĐẠT** (thêm ca kiểm "không có lỗi hộp cát / dịch vụ mạng sập").
+
+**Đo trên CfT 158:** PAC qua `data:`/`file:` KHÔNG được áp dụng; PAC qua HTTP loopback thì được. Đóng trình duyệt có cửa sổ bằng lệnh
+đóng gửi cho TIẾN TRÌNH CHÍNH: thoát mã 0 sau ~0,3 s, net-log ghi trọn (gửi cho cả cây thì không đóng).
+
+**Kết quả `node spike/thu-doi-chung.js` — ĐẠT 4/4**, mỗi đối chứng THẤY RÒ, chứng minh theo CỔNG NGUỒN đích ghi cho từng mã thử:
+- A. không proxy: cổng nguồn khớp kết nối TCP CHÍNH Chromium mở tới đích (net-log); cấu hình thực tế: không proxy.
+- B. PAC `PROXY cầu; DIRECT`, cầu chết (S6): yêu cầu trước sự cố qua cầu (không khớp kết nối thẳng); yêu cầu sau sự cố (kích hoạt
+  ngoài) Chromium tự nối thẳng (cổng khớp), chuỗi proxy `[direct://]`.
+- C. cầu "hỏng mở", upstream chết (S5): yêu cầu sau sự cố tới đích qua kết nối "mở thẳng" của cầu (cổng khớp); Chromium chỉ nối cầu.
+- D. trình duyệt tách khỏi app (S7/S8): app giả chết (đã xác nhận), trình duyệt còn sống, yêu cầu sau sự cố Chromium tự nối thẳng.
+- Cả 4 đóng lịch sự qua handle đã kiểm danh tính, net-log đọc trọn (không cụt/hỏng/dòng hỏng); mọi trình duyệt đối chứng được theo
+  dõi theo danh tính tới khi xác nhận đã thoát.
+Đây là kiểm CƠ CHẾ đối chứng trên một máy; đối chứng đo thật cho từng ca S1–S14 (máy đích riêng, ba nguồn) làm ở B4e.
+
+**Tách mã đối chứng:** kiểm thử quét MỌI `spike/*.js` (trừ 3 tệp đối chứng) và `src/`: không tham chiếu mã đối chứng; cầu thật không có
+"mở thẳng"/DIRECT; đường chạy thật (cdp-pipe) từ chối mọi cờ mạng của đối chứng ở mọi dạng tiền tố; hàm đóng theo danh tính không coi
+"không kiểm được" là đã thoát.
+
+**Phép thử cũ M1 trượt ngẫu nhiên** ("Windows thật: tìm đúng tiến trình trong thư mục tiếng Việt"): khi cả bộ chạy song song, tiến trình
+`node.exe` của tệp kiểm thử khác thoát đúng lúc liệt kê ⇒ công cụ dò (đúng ra) trả "không quan sát được". Sửa CHỈ trong phép thử: thử lại
+tối đa 10 lần riêng với lý do đó (công cụ dò không đổi). Codex: không làm đạt giả. `npm test` đạt 2 lần liên tiếp: node 130/130,
+electron 66/66, manager 36/36; `check:electron-sqlite` đạt. Hồi quy trợ giúp: `thu-job` 10/10.
+
+Codex 10 lần cho B4d (+1 cho phép thử M1): lần 1 — 2 Nghiêm trọng (ca C không gắn "mở thẳng" với đúng yêu cầu; đóng theo PID có thể
+đóng nhầm) + 5 Quan trọng (chưa chứng minh nguồn thẳng; B chưa chứng minh DIRECT thật dùng; thiếu đối chứng từng loại ca — để B4e; không
+ghi cấu hình thực tế; ACL theo tên tiếng Anh); lần 2 — 1 Nghiêm trọng (khoảng hở PID ở bước đóng lịch sự ⇒ thêm `--dong`) + 2 Quan
+trọng; lần 3–9 — các điểm Quan trọng về dọn trình duyệt đối chứng (không coi "không kiểm được" là đã thoát; theo dõi theo danh tính tới
+khi xác nhận; không để sót khi không lấy được danh tính; không treo; xác nhận app D đã chết); lần 10 — **không còn Nghiêm trọng/Quan trọng**.
+
+## Lượt 13 — 19/11/2026 (M2 bước B4c: công cụ cho buổi đo trình duyệt)
+
+Tệp mới: `tools/test-net/lib/net-log.js` (đọc nhật ký mạng Chromium), `tools/test-net/lib/ranh-gioi.js` (đánh giá "không rò" bằng
+đối chiếu ba nguồn theo vai trò), `spike/kich-hoat-ngoai.js` (nguồn yêu cầu sau sự cố số 2), kiểm thử `test/test-net/net-log.test.js`,
+`test/test-net/ranh-gioi.test.js`, `test/spike/kich-hoat-ngoai.test.js` (trong `npm test`). Sửa: `tools/test-net/windows/buoi-do-b2b.ps1`
+(tùy chọn `-HangXomV6Mac` — bản ghi hàng xóm IPv6 tĩnh theo Q1; `-KichBan` — kịch bản trình duyệt chạy sau đối chứng; WFP xuất
+thêm PID), `tools/test-net/lib/pcapng.js` (số thứ tự TCP). Trang thử đã có sẵn bộ hẹn giờ gửi yêu cầu mỗi giây với mã tăng dần (B2).
+
+**Đo trên CfT 158 thật để thiết kế:**
+- Định dạng net-log: dòng 1 `{"constants":…,`, rồi mỗi dòng một sự kiện; yêu cầu nối với proxy đã dùng qua
+  `URL_REQUEST → HTTP_STREAM_JOB_CONTROLLER_BOUND → controller (RESOLVED_PROXY_LIST, PROXY_SERVER_RESOLVED)`. Trên phiên có cầu:
+  cấu hình chỉ cầu, không DIRECT, mọi TCP tới cầu.
+- Cần đo kỹ ở B4e: Chromium gọi `connect()` UDP tới `[2001:4860:4860::8888]:443` (thường chỉ để thử có IPv6, không gửi gói) và
+  "tra tên" `www.google.com`… trong bộ ước lượng chất lượng mạng (thất bại sau 0–1 ms, có vẻ chỉ tra bộ nhớ đệm). Bộ đánh giá
+  bắt buộc bản ghi gói tin chứng minh không có gói/truy vấn tương ứng, có thì là vi phạm.
+- **Kích hoạt từ ngoài chỉ chạy với trình duyệt CÓ CỬA SỔ**: `--headless` thoát mã 21, URL không tới; có cửa sổ: mã 0, URL tới
+  đích. ⇒ các ca S5–S9, S13 ở B4e chạy có cửa sổ.
+
+**Quy tắc đánh giá (ranh-gioi.js), không đạt giả:** vai trò theo PID của phiên + đúng chương trình (Chromium chỉ tới cầu; app chỉ tới
+endpoint proxy); gói tin xét theo từng LẦN kết nối (bộ 5 + SYN mới với số thứ tự khác; SYN gửi lại không tách; UDP im lặng > 30 s),
+mỗi lần quy bằng MỘT sự kiện WFP 5156 riêng (ghép một-một, lệch ≤ 3 s); mọi lần kết nối mới không quy được, luồng tới proxy không phải
+của app, tiến trình khác chạm máy đích, gói không có thời điểm, gói ICMP tới máy đích ⇒ chưa chứng minh; luồng tới máy đích ngoài proxy,
+DNS tên thử rời máy, máy đích thấy IP thật, DIRECT/cấu hình sai/TCP ngoài cầu trong net-log, mã bắt buộc không qua cầu ⇒ vi phạm;
+5157 (bị chặn) ⇒ ghi chú; nguồn thiếu, net-log cụt/hỏng/dòng hỏng/thời điểm hỏng, khoảng đo sai, bộ ghi không phủ, mã bắt buộc không
+có TRONG khoảng đo ⇒ chưa chứng minh. Tín hiệu dương theo từng loại ca (STUN, ICE, bẫy loopback, nhật ký proxy, đối chứng) do kịch
+bản từng ca ở B4e kiểm.
+
+Kiểm thử: net-log 3, ranh-gioi 6 (13 kiểu rò bị bắt đúng nguồn, ~25 kiểu thiếu bằng chứng ⇒ chưa chứng minh, các ca đạt/ghi chú),
+kích hoạt ngoài 2. `npm test`: node 127/127, electron 66/66, manager 36/36. Phân tích lại dữ liệu B2b lần 2 với pcapng đã sửa: vẫn ĐẠT.
+
+Codex 8 lần (chỉ đọc): lần 1 — 7 Nghiêm trọng (gói tới proxy không kiểm vai trò; vai trò theo đường dẫn không theo PID; đạt khi thiếu
+bằng chứng; UDP/DNS bỏ qua; nhật ký hỏng vẫn đạt; khôi phục IPv6 có thể xóa bản ghi lạ; kích hoạt ngoài khởi động trình duyệt không bảo
+vệ) + 4 Quan trọng; lần 2–7 — lần lượt 3, 2, 1, 1 Nghiêm trọng (ghép WFP theo thời gian, dung sai khoảng đo cho mã bắt buộc, bộ 5 dùng
+lại, một sự kiện WFP quy cho nhiều lần, SYN gửi lại / lần thử mới) và các điểm Quan trọng (số thời gian không chặt, gói SPB không thời
+điểm, gói ICMP) — đã sửa hết; lần 8 — **không còn Nghiêm trọng/Quan trọng**.
+
+**Chưa kiểm thật:** bước thêm/gỡ hàng xóm IPv6 và `-KichBan` của script cần quyền quản trị — chạy lần đầu ở buổi đo B4e (bước
+kiểm tra trước đã chạy, đọc được tham số). Giới hạn chấp nhận: bản ghi hàng xóm tĩnh trùng cả IP lẫn MAC do tác nhân khác tạo đúng
+lúc buổi đo bị ngắt quanh lệnh thêm không phân biệt được.
+
+## Lượt 12 — 19/11/2026 (M2 bước B4b: gắn cầu vào trình duyệt, xác thực qua CDP, mất CDP)
+
+Tệp: `spike/phien-mang.js` (mới), `spike/thu-phien-mang.js` (mới, Chrome for Testing thật trên loopback),
+`test/spike/phien-mang.test.js` (mới, trong `npm test`); sửa `spike/cdp-pipe.js` (cờ ranh giới mạng dựng từ cổng cầu
+`coRanhGioiMang`, `kenhDong`, `donNgay()`, `gui()` thất bại ngay khi kênh mất), `spike/job/no1td-job.cs` (kênh LỆNH fd 6: "don" ⇒
+dọn cả Job ngay + xác nhận rỗng; kênh đóng ⇒ cũng dọn; lệnh trước khi tạo ⇒ không tạo Chromium), `spike/khoa-ho-so.js`
+(`chromiumGiuThuMuc` thử lại tới 2 s), `spike/cau-proxy.js` (byte ứng dụng của đường hầm làm bằng chứng phục vụ).
+
+Đo thử trước khi viết (CfT 158 thật): `Fetch.enable` ở mức trình duyệt (không sessionId) với `handleAuthRequests` bắt được thử thách
+proxy của mọi target; Chromium không cho `handleAuthRequests` với `patterns` rỗng (phải giữ rồi cho đi tiếp mọi yêu cầu); **không
+có CDP trả mật khẩu thì trình duyệt nhận `ERR_INVALID_AUTH_CREDENTIALS` — không có đường lùi về mạng thẳng**. Dù có
+`--disable-background-networking`, CfT vẫn tự gọi `www.google.com:443` và `chromewebstore.googleapis.com:443` — **đi qua cầu**
+(không phải rò IP), ghi cho ADR 0002 / B4e.
+
+Kết quả `node spike/thu-phien-mang.js` — **ĐẠT, 15 ca × 3 loại upstream (http, https-tới-proxy, socks5)**:
+- A: Fetch được Chromium xác nhận trước khi trả phiên; trang đầu qua cầu → proxy → đích; proxy nhận TÊN đích; yêu cầu nền đi qua cầu
+  và được phục vụ (byte ứng dụng ~2,6 KB lên / ~6 KB xuống, không gồm bắt tay).
+- B: website đòi Basic: không header nào tới đích chứa cặp cầu (thô/Base64) hay mật khẩu proxy; sự kiện `source=Server ⇒ Default`.
+- C: `127.0.0.1`, `localhost`, `[::1]` tới cổng bẫy: bẫy (cả v4 và ::1) không nhận gì, cầu từ chối 3/3.
+- F: trình duyệt dùng cặp của **hồ sơ khác đang chạy** và của **phiên cũ đã đóng**: cầu từ chối (~70 lần), không gì qua cầu, proxy
+  và đích không nhận yêu cầu tới đích thử.
+- D (NT6, mất CDP: app đóng pipe khi có kết nối đang mở): cầu khóa 0–3 ms sau phát hiện; kết nối đang mở bị cắt **ở phía đích**
+  8–27 ms từ lúc đóng pipe; CONNECT mới với cặp ĐÚNG không được 200; Job rỗng được trợ giúp xác nhận **17–46 ms**; khóa hồ sơ gỡ
+  qua đường chuẩn.
+- G (CDP treo: tạm dừng tiến trình Chromium chính): bộ canh phát hiện sau ~3 s, cầu khóa 1 ms sau phát hiện, Job rỗng ~3,03 s từ
+  dấu hiệu (~3,9 s từ lúc tạm dừng, gồm thời gian lệnh PowerShell) — dưới ngưỡng 5 s; khóa gỡ.
+- E: mở lại, đóng lịch sự: Job rỗng, khóa gỡ, cầu tắt, không bị ghi là mất CDP.
+
+**Lỗi tìm thấy và sửa:** mở lại ngay sau khi Job được dọn đôi khi bị từ chối "thư mục đang bị một Chromium khác giữ" — lockfile
+của Chromium được mở "xóa khi đóng", ở trạng thái chờ xóa vài chục ms sau khi tiến trình bị dừng (mở bị EPERM). Đã cho kiểm thử lại
+tới 2 s (Chromium còn sống thật vẫn bị phát hiện). Giới hạn: lần kiểm này chặn vòng sự kiện tới 2 s (dưới ngưỡng bộ canh 3 s).
+
+Hồi quy B3 sau khi sửa trợ giúp và khóa: `thu-job` 10/10, `thu-vong-doi` 17/17, `thu-pipe` ĐẠT. `npm test`: node 116/116,
+electron 66/66, manager 36/36.
+
+Codex 4 lần (chỉ đọc): lần 1 — 2 Nghiêm trọng (đua giữa đóng và mất CDP; thiếu lệnh dọn Job) + 7 Quan trọng (không chờ Fetch; theo
+dõi mất CDP gắn muộn, không bắt kênh treo; ca D đo sai mốc; ca nền đạt giả; kiểm website lộ cặp chưa chặt; thiếu ca A.3 với CfT;
+hồi quy B3); lần 2 — 1 Quan trọng (ca nền chấp nhận đường hầm chưa có byte) + 3 nhỏ hơn; lần 3 — 1 Quan trọng (byte gồm bắt tay);
+lần 4 — **không còn Nghiêm trọng/Quan trọng**.
+
+Lệch nhỏ so với kế hoạch con 2.2: "trợ giúp B3 cần thêm lệnh dọn ngay" — đã làm bằng kênh lệnh fd 6. Ca A.3 "thiếu `source`" chỉ
+kiểm bằng kiểm thử đơn vị (Chromium thật luôn gửi `source`). "Cầu chết khi app chết" để S7/S8 (B4e) như kế hoạch.
+
+## Lượt 11 — 19/11/2026 (M2 bước B4a: cầu proxy)
+
+Kế hoạch con `docs/plans/M2_B4_RANH_GIOI_MANG.md` (chủ dự án duyệt 19/11/2026, cả Q1–Q3). Phần B4a: `spike/cau-proxy.js`
+(mới), `test/spike/cau-proxy.test.js` (mới, 13 kiểm thử, trong `npm test`), `tools/test-net/proxy-thu.js` thêm `anhXaTen`
+(`--anh-xa=thu.no1td=<IP>`: proxy thử đưa tên vùng thử về máy đích — cần cho B4e vì cầu chặn đích LAN dạng IP).
+
+Cầu: nghe 127.0.0.1 cổng ngẫu nhiên; cặp tên (128 bit)/mật khẩu (192 bit) riêng phiên; chỉ mở socket tới upstream cố định
+(`up.host` bắt buộc là IP — không phân giải tên kể cả của upstream); HTTP CONNECT / HTTPS-tới-proxy (ghim SPKI, kiểm TRƯỚC khi gửi
+mật khẩu) / SOCKS5 (tên miền phân giải phía proxy); HTTP thường chuyển tay qua đường hầm, bỏ mọi header proxy, hop-by-hop và
+header do `Connection` liệt kê, một socket một yêu cầu; chặn đích nội bộ nhận ra được từ chuỗi đích (giới hạn: tên miền thường trỏ
+về nội bộ không phát hiện được — proxy phân giải); `khoa()` đóng ngay mọi socket kể cả upstream đang bắt tay.
+
+**Lỗi nghiêm trọng bắt được trong lúc làm:** `http.request({ agent: false, createConnection })` của Node **bỏ qua
+`createConnection` và tự kết nối thẳng tới đích** (đã tái hiện: nó tự nối `localhost:80`). Bản đầu của cầu dùng cách này cho HTTP
+thường ⇒ sẽ rò IP thật. Đã thay bằng chuyển tay; kiểm tĩnh cấm mọi HTTP client trong cầu; gián điệp `net.connect`/`tls.connect`
+trong kiểm thử bắt mọi kết nối xuất phát từ cầu và đòi đúng endpoint upstream.
+
+Kiểm thử (13/13, chạy 3 lần liên tiếp đạt): 3 loại upstream × (CONNECT + HTTP URL tuyệt đối) theo tên, header proxy không tới đích;
+xác thực vào cầu không/sai/phiên cũ/hồ sơ khác ⇒ 407, không mở upstream; 34 dạng đích nội bộ/mơ hồ ⇒ từ chối, không mở upstream;
+HTTPS khóa sai ⇒ 502 và proxy không nhận được byte ứng dụng nào; upstream chết (đang mở + mới) / sai mật khẩu ⇒ lỗi, không đường
+khác; `khoa()` đóng < 1 giây kể cả lúc upstream đang bắt tay; trình duyệt bỏ đi khi đang chờ ⇒ hủy upstream; `up.host` là tên ⇒
+từ chối; HTTP thô: header `Connection` liệt kê bị bỏ, POST Content-Length/chunked nguyên vẹn, pipelining (GET+GET, GET+CONNECT)
+không mở đường hầm cho yêu cầu thứ hai; thân 8 MiB qua đích đọc chậm có áp lực ngược (quan sát được cầu tạm dừng đọc).
+`npm test`: node 114/114, electron 66/66, manager 36/36.
+
+Codex 3 lần (chỉ đọc): lần 1 — 4 Quan trọng (khóa không đóng upstream đang bắt tay; DNS cho tên upstream; pipelining/header
+Connection; thân/hủy khi upstream chậm) + nhỏ; lần 2 — 2 Quan trọng (CONNECT nối sau HTTP; thiếu áp lực ngược) + nhỏ; lần 3 —
+**không còn Nghiêm trọng/Quan trọng**, 2 điểm nhỏ về độ chặt kiểm thử — đã sửa (tên miền riêng cho từng yêu cầu pipeline, quan sát
+tạm dừng đọc).
+
+Chưa làm (các phần sau của B4): gắn cầu vào trình duyệt + xác thực CDP + mất CDP (B4b); buổi đo (B4c–B4e).
+
 ## Lượt 10 — 19/11/2026 (M2 bước B2b: buổi đo độ phủ ghi nhận trên Windows — ĐẠT)
 
 Máy thử Windows (card Wi-Fi USB Ugreen WIFI6, mạng 5 GHz) ↔ máy đích trên Mac (cài lại, Node 24.22.1, cùng mạng Wi-Fi).

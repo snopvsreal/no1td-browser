@@ -22,13 +22,35 @@ const CO_CO_BAN = [
   '--disable-sync',
 ];
 
-// khoiChay({ exe, userDataDir, coThem, url, hetGioMs, troGiupJob }) -> { proc, gui(method, params, sessionId), onSuKien, dong(), daThoat, ... }
+// Cờ RANH GIỚI MẠNG (B4, Phụ lục A.2) khi phiên dùng cầu proxy. Dựng ở ĐÂY từ một số cổng — người gọi không truyền được cờ
+// mạng tùy ý (không PAC, không DIRECT, không proxy khác). Danh sách cuối do đo quyết định (ADR 0002).
+//   - chỉ một proxy là cầu trên loopback; bỏ ngoại lệ loopback mặc định (<-loopback>) để cả localhost cũng đi qua cầu (cầu chặn);
+//   - WebRTC: không cho UDP không qua proxy; tắt QUIC; không tự đoán trước DNS / kết nối trước;
+//   - tắt các dịch vụ nền đã biết (đo ở B4 sẽ cho thấy còn gì).
+function coRanhGioiMang(congCau) {
+  if (!Number.isInteger(congCau) || congCau < 1 || congCau > 65535) throw new Error('cdp-pipe: congCau không hợp lệ');
+  return [
+    `--proxy-server=http://127.0.0.1:${congCau}`,
+    '--proxy-bypass-list=<-loopback>',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    '--disable-quic',
+    '--dns-prefetch-disable',
+    '--no-pings',
+    '--disable-domain-reliability',
+    '--disable-client-side-phishing-detection',
+    '--disable-features=DnsOverHttps,NetworkPrediction,OptimizationHints,MediaRouter,Translate,AutofillServerCommunication',
+  ];
+}
+
+// khoiChay({ exe, userDataDir, coThem, url, hetGioMs, troGiupJob, congCau }) -> { proc, gui(method, params, sessionId), onSuKien, dong(), daThoat, kenhDong, ... }
+//   congCau: cổng cầu proxy của phiên (B4) => thêm cờ ranh giới mạng ở coRanhGioiMang. Không có => không cờ proxy (chỉ dùng
+//     cho thử B3 và cấu hình đối chứng không proxy).
 //   troGiupJob: { exe: no1td-job.exe, tenJob, app: {pid, taoUs}, tepKhoa } => Chromium được tạo qua tiến trình trợ giúp, NẰM
 //     TRONG Windows Job ngay lúc tạo. proc khi đó là tiến trình trợ giúp. Trợ giúp báo `batDau` (danh tính của nó) rồi CHỜ tới khi
 //     tepKhoa chứa "choPhep":"<pid>-<taoUs>" của nó mới tạo Chromium (người gọi ghi — xem khoa-ho-so.js). tepKhoa = null (chỉ
 //     dùng trong kịch bản thử Job, không qua khóa hồ sơ): cdp-pipe tự ghi tệp cho phép <userDataDir>.no1td-cho-phep.
 //     PID Chromium đến qua kênh báo cáo (fd 5) — chờ bằng `daTao`.
-function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs = 15000, spawnFn = spawn, troGiupJob = null }) {
+function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs = 15000, spawnFn = spawn, troGiupJob = null, congCau = null }) {
   if (!exe || !fs.existsSync(exe)) throw new Error(`cdp-pipe: không thấy tệp chạy ${exe}`);
   if (!userDataDir) throw new Error('cdp-pipe: thiếu userDataDir');
   // Cờ thêm: DANH SÁCH CHO PHÉP (không phải danh sách cấm — Chromium trên Windows nhận cả "--", "-" và "/" làm tiền tố cờ, danh
@@ -37,8 +59,9 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
   if (coLa.length) throw new Error(`cdp-pipe: cờ bị cấm (không trong danh sách cho phép): ${coLa.join(' ')}`);
   // url là đối số vị trí cuối: phải là about:blank hoặc http(s)://, không bao giờ bắt đầu như một cờ ("-" hay "/").
   if (typeof url !== 'string' || !/^(about:blank|https?:\/\/[^\s]+)$/.test(url)) throw new Error('cdp-pipe: url không hợp lệ');
+  const coMang = congCau === null ? [] : coRanhGioiMang(congCau);
   fs.mkdirSync(userDataDir, { recursive: true });
-  const args = [...CO_CO_BAN, `--user-data-dir=${userDataDir}`, ...coThem, url];
+  const args = [...CO_CO_BAN, `--user-data-dir=${userDataDir}`, ...coMang, ...coThem, url];
   // stdio[3] và stdio[4] là pipe: Chromium đọc lệnh ở fd 3, ghi trả lời ở fd 4 (cả Windows và macOS/Linux).
   // Qua trợ giúp Job: thêm stdio[5] là kênh báo cáo của trợ giúp; fd 0..4 được trợ giúp chuyển nguyên cho Chromium.
   let tepChoPhep = null;
@@ -51,7 +74,8 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
   const proc = troGiupJob
     // detached: KHÔNG để libuv đưa trợ giúp vào Job riêng của Node (KILL_ON_JOB_CLOSE): nếu ở trong đó, app chết thì Windows giết
     // trợ giúp ngay, trợ giúp không kịp dọn Job của nó và ghi xác nhận Job rỗng (gặp 19/11/2026). Trợ giúp tự theo dõi app.
-    ? spawnFn(troGiupJob.exe, [String(troGiupJob.app.pid), troGiupJob.app.taoUs, troGiupJob.tenJob || '-', tepChoPhep, '--', exe, ...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true, detached: true })
+    // stdio[6]: kênh LỆNH cho trợ giúp ("don" = dọn cả Job ngay; kênh đóng = cũng dọn). Không chuyển cho Chromium.
+    ? spawnFn(troGiupJob.exe, [String(troGiupJob.app.pid), troGiupJob.app.taoUs, troGiupJob.tenJob || '-', tepChoPhep, '--', exe, ...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true, detached: true })
     : spawnFn(exe, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: false });
   // Không chạy được tệp (mất tệp, thiếu quyền) => 'error': phải bắt, nếu không Node dừng cả app.
   let loiSpawn = null;
@@ -96,6 +120,7 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
         }
       });
       proc.stdio[5].on('error', () => baoJobRong(false));
+      if (proc.stdio[6]) proc.stdio[6].on('error', () => {});
       proc.stdio[5].on('close', () => baoJobRong(false)); // sau mọi 'data' => nếu đã báo thì true đã được nhận trước
       proc.once('exit', (code) => tuChoi(new Error(`trợ giúp Job thoát (mã ${code}) trước khi tạo Chromium`)));
     });
@@ -134,13 +159,27 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
       }
     }
   });
-  docRa.on('error', () => {});
-  ghiVao.on('error', () => {});
+  // kenhDong: kênh CDP (pipe) không còn dùng được — phía Chromium đóng (thoát/crash) hoặc pipe lỗi. Phiên có cầu dùng tín hiệu
+  // này để khóa cầu NGAY (NT6 "mất CDP").
+  let baoKenhDong;
+  const kenhDong = new Promise((r) => { baoKenhDong = r; });
+  let kenhDaDong = false;
+  kenhDong.then(() => {
+    kenhDaDong = true;
+    for (const { reject } of choTraLoi.values()) reject(new Error('kênh CDP đã mất'));
+    choTraLoi.clear();
+  });
+  docRa.on('end', () => baoKenhDong('doc-ket-thuc'));
+  docRa.on('close', () => baoKenhDong('doc-dong'));
+  docRa.on('error', () => baoKenhDong('doc-loi'));
+  ghiVao.on('error', () => baoKenhDong('ghi-loi'));
+  ghiVao.on('close', () => baoKenhDong('ghi-dong'));
 
   function gui(method, params = {}, sessionId = undefined) {
     id += 1;
     const msg = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
+    if (kenhDaDong || ghiVao.destroyed) return Promise.reject(new Error(`CDP ${method}: kênh đã mất`));
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { choTraLoi.delete(msg.id); reject(new Error(`CDP ${method}: hết giờ`)); }, hetGioMs);
       choTraLoi.set(msg.id, { resolve: (r) => { clearTimeout(t); resolve(r); }, reject: (e) => { clearTimeout(t); reject(e); } });
@@ -159,9 +198,16 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
     gui,
     onSuKien(f) { ngheSuKien.add(f); return () => ngheSuKien.delete(f); },
     daThoat,
+    kenhDong,        // Promise<string> — lý do kênh CDP mất
     layStderr: () => stderr,
     // Đóng pipe phía app (mô phỏng app mất kênh điều khiển) — không gửi lệnh đóng.
     dongPipe() { ghiVao.destroy(); docRa.destroy(); },
+    // Lệnh cho trợ giúp Job: dọn cả Job NGAY (kết thúc mọi tiến trình Chromium) và xác nhận rỗng. -> true nếu đã gửi được lệnh.
+    donNgay() {
+      const k = troGiupJob ? proc.stdio[6] : null;
+      if (!k || k.destroyed) return false;
+      try { k.write('don\n'); return true; } catch { return false; }
+    },
     // Chờ (không gửi lệnh gì) tới khi trợ giúp thoát VÀ đã báo Job rỗng. -> true | false (hết giờ / không báo)
     async choXacNhan(choMs = 15000) {
       let hen;
@@ -183,4 +229,4 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
   };
 }
 
-module.exports = { khoiChay, CO_CO_BAN, CO_THEM_CHO_PHEP };
+module.exports = { khoiChay, coRanhGioiMang, CO_CO_BAN, CO_THEM_CHO_PHEP };

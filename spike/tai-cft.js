@@ -188,7 +188,43 @@ function cftDaKiem() {
   if (h !== khoa.exeSha256) throw new Error(`tai-cft: chrome.exe KHÔNG KHỚP khóa (khóa ${khoa.exeSha256}, hiện ${h}) — không chạy`);
   const cay = bamCay(thuMucExe);
   if (cay.sha256 !== khoa.treeSha256) throw new Error(`tai-cft: cây CfT KHÔNG KHỚP khóa (có tệp bị sửa/thêm/xóa; ${cay.soTep} tệp) — không chạy`);
+  capQuyenHopCat(thuMucExe);
   return exe;
 }
 
-module.exports = { chay, cftDaKiem, bamCay, TEP_KHOA };
+// Quyền cho HỘP CÁT của Chromium (B4d, 19/11/2026): bản CfT giải nén tay chỉ có quyền của tài khoản; các tiến trình hộp cát của
+// Chromium (AppContainer: "ALL APPLICATION PACKAGES" S-1-15-2-1, "ALL RESTRICTED APPLICATION PACKAGES" S-1-15-2-2) không đọc được
+// chrome.exe ⇒ dịch vụ mạng sập và khởi động lại liên tục ("Sandbox cannot access executable", "Network service crashed"), trang
+// không tải được hoặc chạy không có hộp cát. Bộ cài Chrome thật cấp sẵn các quyền này. Chỉ cấp ĐỌC + CHẠY, trên đúng thư mục CfT
+// (kế thừa xuống cây), không đổi nội dung tệp (mã băm cây không đổi). Đã có thì không làm gì.
+// Phạm vi: CHỈ thư mục CfT (không chứa bí mật; chỉ tệp nhị phân công khai của Chromium). Không cấp quyền ghi. Mọi ứng dụng hộp cát
+// AppContainer trên máy (cùng hai nhóm SID) đọc/chạy được cây này — chấp nhận được vì nội dung là bản Chromium công khai.
+const SID_HOP_CAT = ['S-1-15-2-1', 'S-1-15-2-2'];
+// Kiểm QUYỀN HỮU HIỆU theo SID (không theo tên hiển thị — Windows bản địa hóa đổi tên nhóm) trên chrome.exe và một DLL trong cây:
+// mỗi SID phải có quyền ĐỌC + CHẠY (ReadAndExecute) dạng Allow. -> true | false
+function coQuyenHopCat(thuMucExe) {
+  const { execFileSync } = require('node:child_process');
+  const dll = fs.readdirSync(thuMucExe).find((t) => /\.dll$/i.test(t));
+  const tep = [path.join(thuMucExe, 'chrome.exe'), ...(dll ? [path.join(thuMucExe, dll)] : [])];
+  // GetAccessRules(..., [SecurityIdentifier]) trả SID trực tiếp (dịch tên "ALL APPLICATION PACKAGES" ngược sang SID thì lỗi).
+  const ps = `$ErrorActionPreference='Stop'; foreach ($t in $env:NO1TD_TEP.Split('|')) { (Get-Acl -LiteralPath $t).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { `
+    + `"$t|$($_.IdentityReference.Value)|$($_.AccessControlType)|$([int]$_.FileSystemRights)" } }`;
+  const ra = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true, env: { ...process.env, NO1TD_TEP: tep.join('|') } });
+  const RX = 0x1200a9; // ReadAndExecute + Synchronize
+  const dong = ra.split(/\r?\n/).filter(Boolean).map((d) => { const [tt, s, kieu, quyen] = d.split('|'); return { tt, s, kieu, quyen: Number(quyen) }; });
+  // Bất kỳ quy tắc CẤM (Deny) nào cho các SID có trong token hộp cát (hai nhóm hộp cát, Everyone, Authenticated Users, Users) mà chạm
+  // quyền đọc/chạy => không coi là đủ (Deny được xét trước Allow). Bằng chứng chức năng cuối cùng: phiên không có lỗi hộp cát (phien-mang).
+  const SID_TOKEN = [...SID_HOP_CAT, 'S-1-1-0', 'S-1-5-11', 'S-1-5-32-545'];
+  if (dong.some((d) => d.kieu === 'Deny' && SID_TOKEN.includes(d.s) && (d.quyen & RX) !== 0)) return false;
+  return tep.every((t) => SID_HOP_CAT.every((sid) => dong.some((d) => d.tt === t && d.s === sid && d.kieu === 'Allow' && (d.quyen & RX) === RX)));
+}
+function capQuyenHopCat(thuMucExe) {
+  if (process.platform !== 'win32') return;
+  if (coQuyenHopCat(thuMucExe)) return;
+  const { execFileSync } = require('node:child_process');
+  const icacls = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe');
+  execFileSync(icacls, [thuMucExe, '/grant', ...SID_HOP_CAT.map((s) => `*${s}:(OI)(CI)(RX)`), '/T', '/Q'], { windowsHide: true, stdio: 'ignore' });
+  if (!coQuyenHopCat(thuMucExe)) throw new Error('tai-cft: không cấp được quyền đọc/chạy cho hộp cát của Chromium trên thư mục CfT');
+}
+
+module.exports = { chay, cftDaKiem, bamCay, capQuyenHopCat, coQuyenHopCat, TEP_KHOA };

@@ -10,6 +10,8 @@
 //   - Nhận các fd 0..4 từ app theo cơ chế CRT (STARTUPINFO.lpReserved2, cách Node/libuv truyền stdio) và CHUYỂN NGUYÊN cho
 //     Chromium: fd 3/4 là pipe CDP (--remote-debugging-pipe) => app nói chuyện thẳng với Chromium, trợ giúp không đọc gì.
 //   - fd 5 là kênh báo cáo của trợ giúp cho app (một dòng JSON mỗi sự kiện); KHÔNG chuyển cho Chromium.
+//   - fd 6 (tùy chọn, B4b) là kênh LỆNH từ app; KHÔNG chuyển cho Chromium. App ghi "don" ⇒ trợ giúp kết thúc cả Job NGAY và
+//     xác nhận Job rỗng (dùng khi mất CDP — NT6). Kênh lệnh đóng/lỗi (app chết, app bỏ kênh) ⇒ cũng dọn (hướng an toàn).
 //   - Chờ đồng thời: app (PID cha) chết  -> thoát => handle Job cuối cùng đóng => Windows giết cả cây Chromium.
 //                    Chromium chính thoát -> TerminateJobObject (dọn tiến trình con còn sót) rồi thoát cùng mã.
 //   - Trợ giúp bị giết bất kỳ lúc nào -> handle Job đóng theo => cây bị giết (hướng an toàn).
@@ -91,6 +93,7 @@ static class No1tdJob
     // Chế độ kiểm/dừng MỘT tiến trình theo danh tính (PID + thời điểm tạo ms), trên CÙNG MỘT handle:
     //   no1td-job.exe --kiem <pid> <taoUs>  -> in: song | chet | khac | khong-biet   (taoUs: micro giây từ 1601)
     //   no1td-job.exe --giet <pid> <taoUs>  -> in: da-giet | chet | khac | khong-chet | khong-biet
+    //   no1td-job.exe --dong <pid> <taoUs>  -> in: da-gui-dong | khong-co-cua-so | chet | khac | khong-biet (WM_CLOSE tới cửa sổ của nó)
     // Mở handle TRƯỚC, đọc thời điểm tạo TỪ handle đó, rồi (nếu đúng) TerminateProcess trên handle đó => PID không thể bị
     // dùng lại giữa lúc kiểm và lúc dừng (handle giữ tiến trình cũ, kể cả khi nó đã thoát).
     static int KiemGiet(string cheDo, int pid, long taoUs)
@@ -112,6 +115,20 @@ static class No1tdJob
             if (!GetExitCodeProcess(h, out ma)) { Console.WriteLine("khong-biet"); return 0; }
             if (ma != STILL_ACTIVE && WaitForSingleObject(h, 0) == WAIT_OBJECT_0) { Console.WriteLine("chet"); return 0; }
             if (cheDo == "--kiem") { Console.WriteLine("song"); return 0; }
+            if (cheDo == "--dong")
+            {
+                // Đóng LỊCH SỰ: gửi WM_CLOSE tới mọi cửa sổ cấp cao của ĐÚNG tiến trình này. Handle đang giữ => PID không thể bị dùng
+                // lại trong lúc này (không có khoảng hở giữa kiểm danh tính và gửi lệnh).
+                int soCuaSo = 0;
+                EnumWindows((hwnd, l) =>
+                {
+                    uint p; GetWindowThreadProcessId(hwnd, out p);
+                    if (p == (uint)pid) { PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); soCuaSo++; }
+                    return true;
+                }, IntPtr.Zero);
+                Console.WriteLine(soCuaSo > 0 ? "da-gui-dong" : "khong-co-cua-so");
+                return 0;
+            }
             if (!TerminateProcess(h, 1)) { Console.WriteLine("khong-chet"); return 0; }
             Console.WriteLine(WaitForSingleObject(h, 5000) == WAIT_OBJECT_0 ? "da-giet" : "khong-chet");
             return 0;
@@ -119,6 +136,34 @@ static class No1tdJob
         finally { CloseHandle(h); }
     }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] buf, int n, out int written, IntPtr ov);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr h, byte[] buf, int n, out int read, IntPtr ov);
+    delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    const uint WM_CLOSE = 0x0010;
+
+    // Kênh lệnh (fd 6): luồng riêng đọc; nhận "don" hoặc kênh đóng/lỗi => bật lenhDon. lyDoDon ghi lý do để báo cáo.
+    static readonly System.Threading.ManualResetEvent lenhDon = new System.Threading.ManualResetEvent(false);
+    static volatile string lyDoDon = null;
+    static void NgheLenh(IntPtr kenh)
+    {
+        var t = new System.Threading.Thread(() =>
+        {
+            var buf = new byte[64];
+            var da = new StringBuilder();
+            for (;;)
+            {
+                int n;
+                if (!ReadFile(kenh, buf, buf.Length, out n, IntPtr.Zero) || n == 0) { lyDoDon = "kenh-lenh-dong"; lenhDon.Set(); return; }
+                da.Append(Encoding.ASCII.GetString(buf, 0, n));
+                if (da.ToString().Contains("don")) { lyDoDon = "lenh-don"; lenhDon.Set(); return; }
+                if (da.Length > 1024) da.Clear();
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
 
     static IntPtr kenhBaoCao = IntPtr.Zero;
 
@@ -182,7 +227,7 @@ static class No1tdJob
     static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--liet-ke") return LietKe(args[1]);
-        if (args.Length == 3 && (args[0] == "--kiem" || args[0] == "--giet"))
+        if (args.Length == 3 && (args[0] == "--kiem" || args[0] == "--giet" || args[0] == "--dong"))
         {
             int pidK; long usK;
             if (!int.TryParse(args[1], out pidK) || pidK <= 0 || !long.TryParse(args[2], out usK) || usK <= 0) { Console.Out.Write("khong-biet"); return 2; }
@@ -219,6 +264,12 @@ static class No1tdJob
         for (int i = 0; i < soFd; i++) co[i] = Marshal.ReadByte(siCuaToi.lpReserved2, 4 + i);
         for (int i = 0; i < soFd; i++) handle[i] = Marshal.ReadIntPtr(siCuaToi.lpReserved2, 4 + soFd + i * IntPtr.Size);
         kenhBaoCao = handle[5];
+        if (soFd >= 7 && handle[6] != IntPtr.Zero && handle[6] != (IntPtr)(-1))
+        {
+            // Kênh lệnh: không bao giờ cho Chromium kế thừa.
+            if (!SetHandleInformation(handle[6], HANDLE_FLAG_INHERIT, 0)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetHandleInformation(fd 6)");
+            NgheLenh(handle[6]);
+        }
 
         // 2. Mở app (PID cha) để chờ nó chết, và KIỂM DANH TÍNH trên chính handle đó (PID có thể đã bị dùng lại nếu app chết
         //    trước khi trợ giúp kịp mở). Không mở được / sai danh tính / đã thoát => không tạo Chromium.
@@ -240,6 +291,7 @@ static class No1tdJob
         for (int i = 0; i < 1500 && !duocPhep; i++) // tối đa ~30 giây
         {
             if (WaitForSingleObject(hCha, 20) == WAIT_OBJECT_0) { GhiXacNhan(); BaoCao("{\"suKien\":\"app-chet\",\"truocKhiTao\":true}"); return 3; }
+            if (lenhDon.WaitOne(0)) { GhiXacNhan(); BaoCao("{\"suKien\":\"don-truoc-khi-tao\",\"lyDo\":" + ChuoiJson(lyDoDon) + "}"); return 4; }
             try
             {
                 using (var fs = new FileStream(tepKhoa, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -296,6 +348,8 @@ static class No1tdJob
         si.StartupInfo.lpReserved2 = khoiFd;
         si.lpAttributeList = dsThuocTinh;
 
+        // Lệnh "don" đến trong lúc chuẩn bị (sau vòng chờ cho phép) => không tạo Chromium.
+        if (lenhDon.WaitOne(0)) { GhiXacNhan(); BaoCao("{\"suKien\":\"don-truoc-khi-tao\",\"lyDo\":" + ChuoiJson(lyDoDon) + "}"); return 4; }
         var dongLenh = new StringBuilder();
         for (int i = dauExe; i < args.Length; i++) { if (i > dauExe) dongLenh.Append(' '); dongLenh.Append(TrichDan(args[i])); }
         PROCESS_INFORMATION pi;
@@ -316,12 +370,19 @@ static class No1tdJob
             + ",\"job\":" + ChuoiJson(tenJob) + ",\"cachGan\":\"job-list\"}");
 
         // 6. Chờ: app chết -> thoát (Job đóng, cây bị giết); Chromium chính thoát -> dọn phần còn lại của Job rồi thoát.
-        uint kq = WaitForMultipleObjects(2, new[] { hCha, pi.hProcess }, false, INFINITE);
+        //    Lệnh "don" (hoặc kênh lệnh đóng) -> dọn cả Job ngay, xác nhận rỗng, thoát.
+        IntPtr hLenh = lenhDon.SafeWaitHandle.DangerousGetHandle();
+        uint kq = WaitForMultipleObjects(3, new[] { hCha, pi.hProcess, hLenh }, false, INFINITE);
         if (kq == WAIT_OBJECT_0)
         {
             BaoCao("{\"suKien\":\"app-chet\"}");
             DonJob(job, 1);
             return 3;
+        }
+        if (kq == WAIT_OBJECT_0 + 2)
+        {
+            BaoCao("{\"suKien\":\"lenh-don\",\"lyDo\":" + ChuoiJson(lyDoDon) + "}");
+            return DonJob(job, 2) ? 0 : 75;
         }
         uint maThoat; GetExitCodeProcess(pi.hProcess, out maThoat);
         BaoCao("{\"suKien\":\"chromium-thoat\",\"ma\":" + maThoat + "}");

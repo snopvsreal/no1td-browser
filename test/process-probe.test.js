@@ -178,23 +178,34 @@ test('Windows thật: tìm đúng tiến trình trong thư mục tiếng Việt,
     return k;
   };
   const opts = { distDir: dist, exeName: 'node.exe' };
+  // Khi cả bộ kiểm thử chạy song song, các tệp khác liên tục mở/đóng node.exe: một tiến trình vừa thoát đúng lúc liệt kê thì không
+  // đọc được đường dẫn => probe (đúng ra) trả 'unobservable'. Chỉ với ĐÚNG lý do đó, thử lại (tối đa 10 lần) — không nới tính thận trọng.
+  const probe = async (o) => {
+    let r;
+    for (let lan = 0; lan < 10; lan += 1) {
+      r = probeElectronProcesses(o);
+      if (!(r.state === 'unobservable' && /không đọc được đường dẫn/.test(r.reason || ''))) return r;
+      await new Promise((x) => setTimeout(x, 300));
+    }
+    return r;
+  };
 
   const oldOnly = await startIn(exeOld);
-  const oldProbe = probeElectronProcesses({ distDir: distOld, exeName: 'node.exe' });
+  const oldProbe = await probe({ distDir: distOld, exeName: 'node.exe' });
   assert.equal(oldProbe.state, 'running', 'đối chứng: tiến trình "dist-old" phải đang chạy và nhìn thấy được');
-  assert.equal(probeElectronProcesses(opts).state, 'clear', 'tiến trình trong "dist-old" không được tính là "dist"');
+  assert.equal((await probe(opts)).state, 'clear', 'tiến trình trong "dist-old" không được tính là "dist"');
 
   const kid = await startIn(exe);
-  const running = probeElectronProcesses(opts);
+  const running = await probe(opts);
   assert.equal(running.state, 'running', running.reason || '');
   assert.equal(running.processes.length, 1);
   assert.ok(running.processes[0].startsWith(`${kid.pid}\t1\t`), running.processes[0]);
-  const junction = probeElectronProcesses({ distDir: viaJunction, exeName: 'node.exe' });
+  const junction = await probe({ distDir: viaJunction, exeName: 'node.exe' });
   assert.equal(junction.state, 'running', `tìm qua junction: ${junction.reason || junction.state}`);
 
   await stop(kid);
   assert.equal(oldOnly.exitCode, null, 'đối chứng "dist-old" vẫn còn chạy khi kiểm "clear"');
-  assert.equal(probeElectronProcesses(opts).state, 'clear');
+  assert.equal((await probe(opts)).state, 'clear');
   await stop(oldOnly);
 });
 
