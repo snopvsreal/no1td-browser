@@ -17,10 +17,15 @@ Chưa có: thay đổi fingerprint/User-Agent, proxy, tự động đăng nhập
 ```bash
 git clone https://github.com/snopvsreal/no1td-browser.git
 cd no1td-browser
-npm install            # cài Electron 45.3.3 theo package-lock.json
-npm test               # kỳ vọng: Node 33/33, Electron 66/66, Quản lý hồ sơ 29/29
+npm ci                             # cài gói đúng phiên bản theo package-lock.json
+node node_modules/electron/install.js   # Electron 45 KHÔNG tự tải chương trình khi npm ci/install
+npm test               # kỳ vọng: Node 39/39, Electron 66/66, Quản lý hồ sơ 36/36
 npm start
 ```
+
+Trên Windows dùng tệp cài (kiểm tra máy, cài gói, tải Electron, chạy kiểm thử; không đổi gì trên hệ thống):
+`powershell -ExecutionPolicy Bypass -File scripts\cai-dat-windows.ps1 -KiemThu` — xem
+[docs/runbooks/MAY_WINDOWS_PHU.md](docs/runbooks/MAY_WINDOWS_PHU.md).
 
 Cần Node.js ≥ 22.13. Thư mục `.no1td-data/`, `.test-data/` không nằm trong git (dữ liệu cục bộ, tạo lại khi chạy).
 

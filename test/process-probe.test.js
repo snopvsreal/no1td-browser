@@ -123,6 +123,23 @@ test('Windows: electron.exe không đọc được đường dẫn => unobservab
   assert.match(r.reason, /không đọc được đường dẫn/);
 });
 
+test('path-guard: Windows chặn thư mục dự án > 80 ký tự; ≤ 80 hoặc OS khác thì cho qua', () => {
+  const { assertShortProjectPath, MAX_PROJECT_PATH } = require('./support/path-guard');
+  const codes2 = [];
+  const exit = (c) => codes2.push(c);
+  const longRoot = `C:\\${'a'.repeat(MAX_PROJECT_PATH)}`;
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(assertShortProjectPath(longRoot, { platform: 'win32', exit }), false);
+    assert.equal(assertShortProjectPath('C:\\Users\\Dell\\Desktop\\no1td-browser', { platform: 'win32', exit }), true);
+    assert.equal(assertShortProjectPath(longRoot, { platform: 'darwin', exit }), true);
+  } finally {
+    console.error = origError;
+  }
+  assert.deepEqual(codes2, [2]);
+});
+
 // ---- Chạy script PowerShell THẬT (chỉ trên Windows) ----
 // Một tiến trình node.exe chạy từ thư mục tên tiếng Việt; tìm nó từ node.exe hiện tại.
 const winOnly = { skip: process.platform !== 'win32' && 'chỉ chạy trên Windows' };

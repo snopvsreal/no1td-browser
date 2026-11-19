@@ -1,5 +1,34 @@
 # Kết quả kiểm tra
 
+## Lượt 6 — 19/11/2026 (M2 bước B1: tệp cài và hướng dẫn máy Windows)
+
+Cùng máy với lượt 5 (Windows 10 LTSC 21H2, Dell G5 5590, i5-8300H, 8 GB RAM lắp đặt, Wi-Fi) · Node 24.22.1 · Electron 45.3.3.
+
+| Hạng mục | Kết quả |
+|---|---|
+| `scripts\cai-dat-windows.ps1 -KiemThu` (thư mục dự án chính, 35 ký tự) | **ĐẠT B1**: `npm test` (Node 40/40, Electron 66/66, Quản lý hồ sơ 36/36), `test:electron --require-process-check` 66/66 0 SKIP, `check:electron-sqlite` đạt. 2 CHÚ Ý: nguồn điện không xác định được (Windows không thấy pin), đang dùng Wi-Fi |
+| Máy "mới" giả lập: clone sạch (không `node_modules`, không Electron) vào thư mục ngắn (26 ký tự), chạy tệp cài `-KiemThu` | **ĐẠT B1**: `npm ci` + tải Electron (kiểm SHA-256 theo `checksums.json`) + toàn bộ kiểm thử |
+| Clone sạch vào thư mục sâu (101–112 ký tự) | Trước khi có kiểm tra: Electron **trượt 2/64** ở lần khởi động đối chứng — IndexedDB "Unable to create writable file", đường dẫn tệp 252 ký tự. Sau khi có kiểm tra: tệp cài báo `[THIẾU]` đường dẫn, mã 1, không cài gì |
+| Mã thoát tệp cài | 0 = ĐẠT B1 (đã kiểm thử); 3 = sẵn sàng nhưng chưa kiểm thử; 1 = thiếu; 2 = kiểm thử không đạt — đã thử 0, 1, 3 |
+| Cấu hình máy (kế hoạch M2 mục 4.2) | **Chủ dự án xác nhận đúng toàn bộ 19/11/2026** (máy, CPU, 8 GB RAM, Windows 21H2, ổ đĩa, Wi-Fi, cắm điện khi đo). N = 15 cố định |
+
+Phát hiện khi làm B1:
+- **Electron 45 không tự tải chương trình** khi `npm install`/`npm ci` (gói không có lệnh cài); README cũ ghi sai. Đã sửa README;
+  tệp cài tự chạy `node_modules\electron\install.js` và xóa các biến môi trường làm bỏ qua/đổi nguồn mã băm (chỉ trong tiến trình).
+- **Đường dẫn dự án quá sâu** làm Chromium không ghi được IndexedDB. Thêm `test/support/path-guard.js`: kiểm thử Electron dừng sớm
+  với thông báo rõ khi thư mục dự án > 80 ký tự (ngưỡng thận trọng của bộ thử, không phải giới hạn chung của Windows).
+- **Lỗi bộ kiểm thử M0** (`src/main.js`): lỗi từ trong trang ghi vào tệp kết quả thành `[object Object]`, che mất nguyên nhân. Thêm
+  `errorText()` chỉ dùng khi ghi tệp kết quả kiểm thử. Ngoài phạm vi chữ của B1 (không sửa `src/` trừ lỗi B0) — báo chủ dự án.
+
+Codex (B1): lần 1 — 5 Quan trọng, 5 Nhỏ, không Nghiêm trọng: mô tả "không đổi gì trên hệ thống" chưa chính xác; hướng dẫn bảo
+gửi toàn bộ màn hình (có tài khoản, đường dẫn); "ĐẠT" khi chưa kiểm thử/thiếu Electron; danh sách xác nhận thiếu ổ đĩa/mạng;
+`errorText` ngoài phạm vi; ngưỡng 80 trình bày như giới hạn Windows; không chỉ nơi clone; N tính trên RAM làm tròn; suy luận nguồn
+điện/mạng thiếu bằng chứng; tên tài khoản trong kế hoạch. Tất cả có thật, đã sửa (trừ `errorText`: giữ, báo chủ dự án).
+Lần 2 — không Nghiêm trọng; còn: RAM dự phòng tự đoán N, mã pin diễn giải quá rộng, "Wi-Fi" khi chưa nhận ra loại mạng, mã thoát 0
+cho cả "chưa kiểm thử", thông báo 80 ký tự — đã sửa hết (N "chưa xác định" khi không đọc được RAM; ánh xạ từng mã pin; mã thoát 3).
+Không chạy Codex lần 3 vì lần 2 không còn lỗi nghiêm trọng.
+Giới hạn: không phát hiện được trường hợp CIM chỉ trả một phần số thanh RAM; nhận diện mạng dây/Wi-Fi dựa vào mô tả card.
+
 ## Lượt 5 — 19/11/2026 (M2 bước B0 trên Windows: Codex kiểm bù M0–M1, sửa lỗi)
 
 Windows 10 IoT Enterprise LTSC 21H2 (10.0.19044, x64) · Dell G5 5590, i5-8300H, 7,8 GB RAM · Node.js 24.22.1 ·

@@ -104,6 +104,16 @@ function isSubframeUrl(u) {
   return false;
 }
 
+// Lỗi -> chữ đọc được cho tệp kết quả kiểm thử. Lỗi từ trong trang (executeJavaScript, vd. lỗi IndexedDB)
+// có thể là object thường không có stack; String() khi đó chỉ ra "[object Object]".
+function errorText(err) {
+  if (err && (err.stack || err.message)) return String(err.stack || err.message);
+  if (err && typeof err === 'object') {
+    try { return JSON.stringify(err); } catch { /* vòng tham chiếu */ }
+  }
+  return String(err);
+}
+
 // Dạng an toàn để ghi log: chỉ scheme và máy chủ. Bỏ tên đăng nhập/mật khẩu, đường dẫn, query, fragment
 // (đều có thể chứa token, vd. /reset/<mã>). URL không phải http(s) chỉ ghi scheme.
 function redactUrl(u) {
@@ -615,7 +625,7 @@ app.whenReady().then(async () => {
     app.quit();
   } catch (err) {
     clearTimeout(watchdog);
-    writeTestResult({ ok: false, error: String(err && err.stack || err) });
+    writeTestResult({ ok: false, error: errorText(err) });
     app.exit(1);
   }
 });
@@ -635,7 +645,7 @@ async function runLegacyTest(fixtureOrigin) {
     app.quit(); // thoát bình thường (đóng cửa sổ, ghi storage), không app.exit()
   } catch (err) {
     clearTimeout(watchdog);
-    writeTestResult({ ok: false, error: String(err && err.stack || err) });
+    writeTestResult({ ok: false, error: errorText(err) });
     app.exit(1);
   }
 }

@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
+require('./support/path-guard').assertShortProjectPath(ROOT);
 const ELECTRON = require('electron');
 const SHOW = process.argv.includes('--show');
 const runId = new Date().toISOString().replace(/[:.]/g, '-');

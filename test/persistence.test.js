@@ -29,6 +29,7 @@ const path = require('node:path');
 const { probeElectronProcesses, waitForElectronExit } = require('./support/process-probe');
 
 const ROOT = path.resolve(__dirname, '..');
+require('./support/path-guard').assertShortProjectPath(ROOT);
 const ELECTRON = require('electron'); // đường dẫn tới binary Electron
 const ELECTRON_DIST = path.resolve(path.dirname(require.resolve('electron')), 'dist');
 const SHOW = process.argv.includes('--show');

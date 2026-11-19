@@ -5,3 +5,10 @@ node_modules/
 .test-data/
 .manual-data/
 .DS_Store
+
+# Dữ liệu thử nghiệm M2 (báo cáo máy, bản ghi đo) và bí mật thử — không lên git
+.spike-data/
+.spike-secrets/
+*.etl
+*.pcap
+*.pcapng
