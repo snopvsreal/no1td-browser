@@ -8,6 +8,13 @@ Dành cho chủ dự án và cho Claude trên máy Windows. Khi mở dự án l�
 - **Chỉ đẩy kế hoạch lên GitHub, không đẩy code** cho tới khi chủ dự án nói khác.
 - D1: M2 là đợt thử nghiệm có quyền dừng (đã duyệt). D2: ưu tiên Windows (đã duyệt).
 
+## Cập nhật 19/11/2026 (trên máy Windows)
+- Đã clone, `npm test` đạt trên Windows (33/33, 66/66, 29/29) sau khi sửa lỗi dọn thư mục tạm của test Node
+  (commit `460e57c` lên `main` theo yêu cầu rõ của chủ dự án).
+- Chủ dự án quyết **giữ mã M0–M1 cũ** (mục 1 dưới đã xong).
+- Kế hoạch M2 **đã duyệt** (M2-0, 1, 4, 5; M2-2 chưa mua proxy; Mac vẫn là máy đích). Làm trên nhánh `m2-thu-nghiem`,
+  được đẩy nhánh này lên GitHub; không hợp nhất vào `main` trước nghiệm thu.
+
 ## Trạng thái tài liệu
 | Tài liệu | Trạng thái |
 |---|---|
@@ -22,6 +29,9 @@ Dành cho chủ dự án và cho Claude trên máy Windows. Khi mở dự án l�
 2. **Codex CLI** phải được cài và đăng nhập trên Windows. Khi chạy nền, luôn đóng đầu vào, nếu không Codex đứng chờ mãi:
    - PowerShell: `$null | codex exec --skip-git-repo-check --sandbox read-only -C <thư mục> -o <tệp kết quả> "<yêu cầu>"`
    - Git Bash: thêm `< /dev/null` ở cuối lệnh.
+   - **Bắt buộc thêm `-c 'windows.sandbox="unelevated"'`** (codex-cli 0.164.0, 19/11/2026): thiếu nó, chế độ
+     `read-only` trên Windows từ chối **mọi** lệnh, kể cả lệnh đọc ("blocked by policy"), và Codex trả lời là không kiểm được gì.
+     Cờ này chỉ áp cho lần chạy đó, không sửa `~/.codex/config.toml`.
 3. **Kế hoạch M2 viết khi máy phát triển là Mac.** Khi làm trên Windows: máy Windows vừa là máy phát triển vừa là máy đo chính;
    máy Mac vẫn làm "máy đích bên ngoài" (mục 3, Phụ lục B). Nếu không dùng Mac nữa, phải sửa kế hoạch M2 (cần một máy thứ hai
    làm máy đích) và cho Codex kiểm lại trước khi duyệt.

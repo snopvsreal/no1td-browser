@@ -308,7 +308,8 @@ Mục V1/V2 làm **sau Beta** (M10 trở đi), trừ khi chủ dự án đưa v�
   thất bại. M2 phải chứng minh điều này bằng quan sát gói tin. Nếu M2 thấy còn đường ra ngoài mà cấu hình
   Chromium không chặn được, **bắt buộc thêm tường lửa theo tiến trình ở mức hệ điều hành** (Windows Filtering
   Platform, macOS Network Extension). Quyết định này và **bản thử của cấu hình cưỡng chế cuối cùng phải đạt trên
-  cả hai OS ngay trong M2**, trước khi qua cổng M2; nếu không làm được trong M2 thì M2 chưa đạt.
+  Windows ngay trong M2**, trước khi qua cổng M2 cho Windows; nếu không làm được trong M2 thì M2 chưa đạt.
+  macOS phải đạt cùng tiêu chí trước khi làm hay phát hành bản macOS (M2-0, duyệt 19/11/2026).
 - **Ai thấy gì (công bố cho người dùng):** website và dịch vụ trên web chỉ thấy IP proxy; **nhà cung cấp proxy
   thấy IP thật** (bên kết nối tới họ) và mọi đích không mã hóa; nhà mạng thấy máy kết nối tới proxy và truy vấn
   DNS tên miền của proxy (app phân giải tên proxy bằng DNS của máy). Với SOCKS5 phân giải phía proxy, máy không
@@ -512,7 +513,7 @@ M0 ✅ → M1 ✅ → M2 ◆ → P1 → M3 → M4 → M5 → P2 → ◆ Nội b�
 |---|---|---|---|---|
 | M0 ✅ | — | tách biệt A/B | 66/66 kiểm thử | TEST-RESULTS (macOS arm64) |
 | M1 ✅ | M0 | H01, H02 (Electron) | 33 Node + 29 Electron; khóa xóa/mở đồng thời; xóa dở được làm tiếp; luồng thoát | TEST-RESULTS lượt 4 (macOS arm64); Windows chưa chạy; luồng thoát Electron chưa có kiểm thử tự động |
-| M2 ◆ | M1 | thử nghiệm | Ngưỡng D-M2 (dưới) đạt trên cả 2 OS; ranh giới mạng 0 kết nối ngoài danh sách; ADR 0001, 0002 | Báo cáo số đo, bản ghi gói tin |
+| M2 ◆ | M1 | thử nghiệm | Ngưỡng D-M2 (dưới) đạt trên Windows (mở M3 cho Windows); macOS đạt cùng ngưỡng trước khi làm/phát hành bản macOS (M2-0, 19/11/2026); ranh giới mạng 0 kết nối ngoài danh sách; ADR 0001, 0002 | Báo cáo số đo, bản ghi gói tin |
 | P1 | M2 | — | Quyền phân phối nhân đã chọn được xác nhận | Ý kiến chuyên môn |
 | M3 | P1 | N01, N02, N05, H02, H10, H11, Đ03, Đ04 (snapshot), HT01 (lát cắt), HT02 | 20 hồ sơ × 100 lần mở/đóng: 0 tiến trình sót, 0 hỏng dữ liệu; kill app lúc khởi chạy/đang duyệt/đang đóng: đóng hết, mở lại đúng; bản đóng gói đã ký chạy trên máy sạch; T9 (gồm thông tin thu hồi cũ, phát lại, mất mạng, đồng hồ lùi), T12 đạt; bản phát hành không có fixture/chế độ kiểm thử; **kiểm thử mạng/CDP/quyền chạy lại trên nhân phát hành** | CI 2 OS, nhật ký kiểm thử |
 | M4 | M3 | P01–P06 | T1–T4, T15, T17 đạt trên 2 OS **với nhân phát hành**; bí mật giả không xuất hiện ở bất kỳ nơi lưu nào | Bản ghi gói tin, quét |

@@ -11,6 +11,11 @@ Nguồn: `docs/KE_HOACH_TONG_THE.md` Phần 12 ("Cách chạy Codex"). Chạy sa
 ```bash
 codex exec --skip-git-repo-check --sandbox read-only -C <thư mục dự án> -o <tệp-kết-quả> "<yêu cầu>" < /dev/null
 ```
+- **Trên Windows thêm `-c 'windows.sandbox="unelevated"'`.** Thiếu nó, `read-only` từ chối cả lệnh đọc
+  ("blocked by policy") và Codex không kiểm được gì (codex-cli 0.164.0, 19/11/2026). Kiểm tra tệp kết quả:
+  nếu Codex nói không đọc được tệp thì lần chạy đó **không tính**.
+- **PowerShell 5.1: yêu cầu không được chứa dấu nháy kép `"`** (dùng «» hoặc nháy đơn). PowerShell 5.1 không
+  thoát nháy kép khi truyền cho chương trình ngoài, Codex báo `unexpected argument` và không chạy (19/11/2026).
 - **Luôn có `< /dev/null`.** Thiếu nó, khi chạy nền Codex có thể đứng chờ đầu vào ("Reading additional input from stdin...") mãi không làm gì (đã gặp 18/11/2026).
 - `<tệp-kết-quả>` đặt ngoài kho mã nguồn (thư mục tạm của phiên), không để lên git.
 - `--sandbox read-only` là bắt buộc; không đổi sang chế độ ghi.

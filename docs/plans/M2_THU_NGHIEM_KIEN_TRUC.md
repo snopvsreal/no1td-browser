@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Trạng thái** | ĐỀ NGHỊ — CHỜ DUYỆT. Chưa có code M2. |
+| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (M2-0, M2-1, M2-4, M2-5 đồng ý; M2-2 chưa mua proxy; M2-3 xem mục 9). Đang làm trên nhánh `m2-thu-nghiem`. **B0 xong 19/11/2026 (chờ chủ dự án nghiệm thu)** — xem `TEST-RESULTS.md` lượt 5. Tiếp theo: B1. |
 | **Phiên bản** | v2.0 — 18/11/2026. Codex kiểm 10 lần (v1.0 → v1.9); lần 10 không còn vấn đề nghiêm trọng — xem Phụ lục E. |
 | **Căn cứ** | Kế hoạch tổng thể v1.4: Phần 5.3, 8, 9.5, 10, 11 (M2), 17. Đã duyệt: D1 (M2 là thử nghiệm có quyền dừng), D2 (ưu tiên Windows). |
 | **Thời lượng** | 3–4 tuần làm việc; +1–2 tuần nếu phải thử tường lửa mức hệ điều hành. Chủ dự án thao tác trên máy Windows khoảng 4–6 buổi (mỗi buổi ≤ 1 giờ). |
@@ -93,8 +93,8 @@ Dữ liệu hoàn toàn giả. **Không đăng nhập tài khoản thật.** Pro
 ### 4.2. Máy thử
 | Máy | Cấu hình | Vai trò |
 |---|---|---|
-| Mac | MacBook Air M1 (MacBookAir10,1), 8 nhân (4 hiệu năng + 4 tiết kiệm), **8 GB RAM**, macOS 27.2 (26B123), SSD 228 GB | Máy phát triển; máy đích khi đo trên Windows; máy thử macOS ở B9 |
-| Windows phụ | **Chủ dự án gửi** (câu hỏi M2-3): CPU, RAM, ổ đĩa, phiên bản Windows (Cài đặt → Hệ thống → Giới thiệu) | Máy đo chính |
+| Mac | MacBook Air M1 (MacBookAir10,1), 8 nhân (4 hiệu năng + 4 tiết kiệm), **8 GB RAM**, macOS 27.2 (26B123), SSD 228 GB. **N = 15** | Máy đích khi đo trên Windows; máy thử macOS ở B9. (Từ 18/11/2026 không còn là máy phát triển — xem `docs/BAN_GIAO_WINDOWS.md`) |
+| Windows | Dell G5 5590; Intel Core i5-8300H (4 nhân / 8 luồng, 2,3 GHz); **7,8 GB RAM**; Windows 10 IoT Enterprise LTSC 21H2 (10.0.19044); SSD NVMe SK hynix BC501 128 GB (ổ chứa dự án) + HDD Toshiba 1 TB; mạng Wi-Fi qua card USB Ugreen Wi-Fi 6 (433 Mbps), không có mạng dây đang dùng; tài khoản `Dell` thuộc nhóm Administrators. Node v24.22.1, npm 11.19.1, Electron 45.3.3. **N = 15** (< 16 GB). *Claude đọc 19/11/2026; chờ chủ dự án xác nhận ở cuối B1* | Máy phát triển và máy đo chính |
 Điều kiện đo cố định: cắm sạc, mạng dây nếu có (không thì Wi-Fi, ghi lại), đóng ứng dụng khác, ghi phiên bản Node, Electron,
 Chromium thử. **Cấu hình máy Windows phải được ghi vào bảng trên và chủ dự án xác nhận ở cuối B1, trước mọi phép đo nghiệm thu
 (B3 trở đi).** Mọi số đo làm trên Windows trước khi xác nhận (nếu có, khi thử công cụ) **không tính** và phải chạy lại. Sau khi
@@ -213,14 +213,16 @@ chứng minh với proxy thử cục bộ (ghi rõ trong báo cáo). Apple Devel
 
 ## 9. Câu hỏi cho chủ dự án
 
-| # | Câu hỏi | Đề xuất |
-|---|---|---|
-| M2-0 | Cho phép **làm M3 cho Windows trước** khi macOS đạt (macOS không phát hành tới khi đạt cùng tiêu chí)? Nếu đồng ý, kế hoạch tổng thể 8.3 và 11 được sửa theo | Đồng ý (khớp D2) |
-| M2-1 | Duyệt tiêu chí NT1–NT12 và bảng cổng ở mục 4? | Duyệt |
-| M2-2 | Mua 2 proxy thật nhỏ để thử? | Có nếu được; không thì vẫn làm với proxy thử cục bộ |
-| M2-3 | Máy Windows phụ còn dùng được, bạn có quyền quản trị, cùng mạng với Mac? Và **gửi cấu hình máy** (CPU, RAM, ổ đĩa, phiên bản Windows — xem ở Cài đặt → Hệ thống → Giới thiệu) | Cần có trước khi đo |
-| M2-4 | Đồng ý thêm `puppeteer-core`, `playwright-core` chỉ cho thử? | Đồng ý |
-| M2-5 | Cho đẩy nhánh `m2-thu-nghiem` lên GitHub trong lúc làm (để máy Windows lấy mã)? | Đồng ý |
+| # | Câu hỏi | Đề xuất | Trả lời của chủ dự án (19/11/2026) |
+|---|---|---|---|
+| M2-0 | Cho phép **làm M3 cho Windows trước** khi macOS đạt (macOS không phát hành tới khi đạt cùng tiêu chí)? Nếu đồng ý, kế hoạch tổng thể 8.3 và 11 được sửa theo | Đồng ý (khớp D2) | ✅ Đồng ý. Đã sửa kế hoạch tổng thể 8.3, 11 |
+| M2-1 | Duyệt tiêu chí NT1–NT12 và bảng cổng ở mục 4? | Duyệt | ✅ Duyệt |
+| M2-2 | Mua 2 proxy thật nhỏ để thử? | Có nếu được; không thì vẫn làm với proxy thử cục bộ | Chưa mua: làm với proxy thử cục bộ; báo cáo ghi rõ NT6 chưa thử với proxy thật. Có thể mua sau |
+| M2-3 | Máy Windows phụ còn dùng được, bạn có quyền quản trị, cùng mạng với Mac? Và **gửi cấu hình máy** (CPU, RAM, ổ đĩa, phiên bản Windows — xem ở Cài đặt → Hệ thống → Giới thiệu) | Cần có trước khi đo | Mac còn dùng, cùng mạng nhà. Máy Windows là máy đang làm việc; cấu hình Claude đọc ghi ở 4.2, **chờ xác nhận ở cuối B1** |
+| M2-4 | Đồng ý thêm `puppeteer-core`, `playwright-core` chỉ cho thử? | Đồng ý | ✅ Đồng ý |
+| M2-5 | Cho đẩy nhánh `m2-thu-nghiem` lên GitHub trong lúc làm (để máy Windows lấy mã)? | Đồng ý | ✅ Đồng ý (không hợp nhất vào `main` trước nghiệm thu) |
+
+Cũng ngày 19/11/2026: chủ dự án quyết **giữ mã M0–M1 cũ** (không làm lại); B0 cho Codex kiểm bù và sửa lỗi có thật.
 
 ---
 
