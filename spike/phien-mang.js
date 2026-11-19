@@ -37,8 +37,12 @@ function quyetDinhXacThuc(a, goc, cap) {
 // moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob, coThem, ops, nhatKy, capXacThuc })
 //   capXacThuc (CHỈ kịch bản thử A.3): cặp đưa cho trình duyệt THAY cặp của cầu (VD cặp của phiên cũ / hồ sơ khác) — để chứng
 //   minh cầu từ chối. Không truyền = cặp đúng của cầu.
+//   doLuong (CHỈ buổi đo B4e): { netLog, spkiTin } — cờ đo lường do cdp-pipe dựng và kiểm (không đổi đường mạng).
+//   urlKhoiDong: trang mở ngay khi khởi chạy (ca S13: trang khởi động; có thể tải TRƯỚC khi Fetch sẵn sàng — khi đó proxy đòi xác
+//     thực mà không ai trả lời ⇒ lỗi, không có đường lùi). onDaKhoiChay(): gọi ngay sau khi tiến trình được tạo (ca S7 pha khởi chạy).
 //   -> { phien } | { tuChoi }
-async function moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob = '-', coThem = [], ops = opsWindows(), nhatKy = null, capXacThuc = null }) {
+async function moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob = '-', coThem = [], ops = opsWindows(), nhatKy = null, capXacThuc = null,
+  doLuong = null, urlKhoiDong = 'about:blank', onDaKhoiChay = null }) {
   const cau = taoCauProxy({ upstream, nhatKy });
   const c = await cau.batDau();
   const goc = `http://127.0.0.1:${c.cong}`;
@@ -100,13 +104,15 @@ async function moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob = 
     userDataDir, app, ops,
     khoiChayFn: (x) => {
       tepKhoaPhien = x.tepKhoa;
-      b = khoiChay({ exe, userDataDir, coThem, congCau: c.cong, troGiupJob: { exe: troGiup, tenJob, ...x } });
+      b = khoiChay({ exe, userDataDir, coThem, congCau: c.cong, troGiupJob: { exe: troGiup, tenJob, ...x }, doLuong, url: urlKhoiDong });
       b.onSuKien(xuLySuKien);
       // Theo dõi mất kênh NGAY từ lúc khởi chạy (không chờ khóa hồ sơ xong).
       b.kenhDong.then((lyDo) => matKenh(`pipe:${lyDo}`));
       // Lệnh đầu tiên trong pipe: Chromium đọc ngay khi khởi động, trước lệnh của khóa hồ sơ.
       fetchSanSang = b.gui('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*' }] })
         .then(() => { thongKe.tFetchSanSang = Date.now() - tBatDau; return true; }, (e) => { thongKe.loiFetch = e.message; return false; });
+      // Báo người gọi SAU khi lệnh bảo vệ đầu tiên đã vào pipe.
+      if (onDaKhoiChay) { try { onDaKhoiChay({ pidTroGiup: b.proc.pid }); } catch { /* người gọi lỗi không ảnh hưởng phiên */ } }
       return b;
     },
   });

@@ -18,6 +18,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
+const path = require('node:path');
 
 
 const XAC_NHAN = 'DOI-CHUNG';
@@ -26,16 +27,28 @@ function kiemXacNhan(o) { if (!o || o.khongAnToan !== XAC_NHAN) throw new Error(
 // ---------------------------------------------------------------- Chromium đối chứng
 function khoiChayDoiChung(o) {
   kiemXacNhan(o);
-  const { exe, userDataDir, kieu, url, netLog, pacUrl = null, congProxy = null, coCuaSo = true } = o;
+  const { exe, userDataDir, kieu, url, netLog, pacUrl = null, congProxy = null, coCuaSo = true, spkiTin = null, epQuic = null } = o;
   if (!/^https?:\/\/[^\s]+$/.test(String(url))) throw new Error('doi-chung: url không hợp lệ');
+  // B4e: chấp nhận đúng chứng thư máy đích thử (như cấu hình thật); ca S4: ép QUIC cho một origin (host:443) — đối chứng "QUIC bật".
+  const coDo = [];
+  if (spkiTin !== null) {
+    if (!Array.isArray(spkiTin) || !spkiTin.every((x) => /^[A-Za-z0-9+/]{43}=$/.test(String(x)))) throw new Error('doi-chung: spkiTin không hợp lệ');
+    coDo.push(`--ignore-certificate-errors-spki-list=${spkiTin.join(',')}`);
+  }
+  if (epQuic !== null) {
+    if (!/^[a-z0-9.-]{1,200}:443$/.test(String(epQuic))) throw new Error('doi-chung: epQuic phải là <tên>:443');
+    coDo.push(`--origin-to-force-quic-on=${epQuic}`);
+  }
   const coMang = kieu === 'khong-proxy' ? ['--no-proxy-server']
     : kieu === 'pac-direct' ? [`--proxy-pac-url=${pacUrl}`]
       : kieu === 'proxy' ? [`--proxy-server=http://127.0.0.1:${Number(congProxy)}`] : null;
   if (!coMang) throw new Error('doi-chung: kieu phải là khong-proxy | pac-direct | proxy');
   if (kieu === 'pac-direct' && !/^http:\/\/127\.0\.0\.1:\d+\/[^\s]+$/.test(String(pacUrl))) throw new Error('doi-chung: pacUrl phải là http://127.0.0.1:<cổng>/...');
+  // Đường dẫn TUYỆT ĐỐI (đường dẫn tương đối bị Chromium hiểu theo thư mục của chính nó => ghi hồ sơ vào cây CfT; gặp 19/11/2026).
+  if (!path.isAbsolute(String(userDataDir)) || (netLog && !path.isAbsolute(String(netLog)))) throw new Error('doi-chung: userDataDir/netLog phải là đường dẫn tuyệt đối');
   fs.mkdirSync(userDataDir, { recursive: true });
   const args = [`--user-data-dir=${userDataDir}`, '--no-first-run', '--no-default-browser-check', ...(netLog ? [`--log-net-log=${netLog}`] : []),
-    ...coMang, ...(coCuaSo ? [] : ['--headless=new']), url];
+    ...coMang, ...coDo, ...(coCuaSo ? [] : ['--headless=new']), url];
   // detached: KHÔNG nằm trong Job của Node (libuv) — sống tiếp khi app (tiến trình gọi) chết, đúng yêu cầu đối chứng S7/S8.
   const proc = spawn(exe, args, { stdio: 'ignore', detached: true, windowsHide: !coCuaSo });
   proc.unref();

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (cả Q1–Q3). v3, Codex kiểm 2 lần. **B4a xong 19/11/2026** (lượt 11), **B4b xong** (lượt 12), **B4c xong** (lượt 13), **B4d xong 19/11/2026** (lượt 14 `TEST-RESULTS.md`). Tiếp: B4e (buổi đo). |
+| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (cả Q1–Q3). v3, Codex kiểm 2 lần. **B4a xong 19/11/2026** (lượt 11), **B4b xong** (lượt 12), **B4c xong** (lượt 13), **B4d xong 19/11/2026** (lượt 14 `TEST-RESULTS.md`). **B4e: công cụ buổi đo xong 19/11/2026** (lượt 15; mục 2.7) — chờ 6 buổi đo thật. |
 | **Thuộc** | `M2_THU_NGHIEM_KIEN_TRUC.md` bước B4 (đã duyệt cùng M2). Tài liệu này chia nhỏ việc và nêu quyết định mới; **mọi yêu cầu của kế hoạch mẹ (4.3, A.2, A.3, Phụ lục B) giữ nguyên**, chỗ nào tài liệu này nói ít hơn thì kế hoạch mẹ thắng |
 | **Nhân thử** | Chrome for Testing 158.0.8127.36 (ghim ở B3). Kết quả B4 chỉ áp cho nhân này, máy Windows ở 4.2, proxy thử; chạy lại trên nhân đề xuất cho D8 ở B8 |
 | **Model** | Opus; Codex kiểm (chỉ đọc) sau mỗi phần |
@@ -113,6 +113,25 @@ nào ⇒ **Chưa chứng minh**.
   cầu thật (`spike/cau-proxy.js`) không chứa mã "hỏng mở" và không đọc cờ nào để bật nó. Kiểm thử tự động: tệp cầu thật và phiên
   thật không `require` tệp đối chứng; phiên thật từ chối khởi chạy nếu danh sách cờ có PAC hoặc `DIRECT`.
 - Mỗi kết quả ghi cấu hình **thực tế** đã chạy (đọc lại từ nhật ký mạng), không chỉ cấu hình định chạy.
+
+### 2.7. Cách chạy B4e (ghi lúc làm, 19/11/2026 — chi tiết thực hiện, không đổi mục tiêu đã duyệt)
+- Công cụ: Mac chạy `tools/test-net/mac-b4.js` (máy đích + 3 proxy thử + cổng điều khiển chỉ nhận từ máy Windows); Windows chạy
+  `buoi-do-b2b.ps1 -KichBan spike/thu-ranh-gioi.js -ThamSoKichBan '--loai=… --ho=…'`; chấm bằng `tools/test-net/danh-gia-b4.js` sau
+  khi dừng ghi. 6 buổi (3 loại proxy × chặng Windows → proxy IPv4/IPv6), ~30 phút mỗi buổi — trong ước lượng Q3 (4–8 buổi).
+- Cặp đăng nhập proxy thử: giả, sinh mỗi lần chạy trên Mac, chỉ trong bộ nhớ của hai chương trình; Windows lấy qua cổng điều khiển
+  (HTTP thuần trong mạng nhà — cùng mức lộ như chính lời xác thực Basic mà cầu gửi tới proxy HTTP thử); không qua dòng lệnh, kê khai
+  hay nhật ký. NHƯNG nó có trong bản ghi gói tin của buổi đo (pcapng/ETL ghi cả mạng) — như mục 5 đã nói, bản ghi gói tin chỉ nằm
+  trong `.spike-data/`, không lên git, không gửi Codex, không vào báo cáo. Ai trên máy có IP được phép cũng gọi được cổng điều khiển
+  (giới hạn chấp nhận được cho mạng nhà khi chỉ dùng cặp giả; không dùng cổng này với proxy thật).
+- Cổng điều khiển (tắt/bật proxy cho S5) là đích được phép DUY NHẤT thêm vào danh sách cho phép, chỉ cho tiến trình kịch bản.
+- DNS hệ thống: trong buổi đo DNS của Windows trỏ về Mac nên svchost gửi truy vấn của cả máy tới Mac — bộ chấm ghi chú (không tính
+  rò) khi WFP quy luồng đó cho svchost và tên KHÔNG thuộc vùng thử; tên thuộc vùng thử từ bất kỳ tiến trình nào vẫn là rò.
+- S8 đo chung với S7: cầu chạy TRONG tiến trình app (B4a), giết app là giết cầu cùng lúc. S7 cấu hình thật chạy cả Job bật và
+  Job tắt (app thật `spike/app-ranh-gioi.js` tạo Chromium tách, cùng cầu, cùng cờ — không PAC/DIRECT).
+- S9 đối chứng: PAC có DIRECT + "app phản ứng sai" (chỉ tắt cầu, không đóng trình duyệt). S4 đối chứng thêm cờ ép QUIC cho
+  `s4.<vùng>:443` để chắc có UDP/443. S10 mở đích nội bộ bằng kích hoạt từ ngoài (điều hướng cấp cao); link-local: không áp dụng
+  (URL không mang được định danh vùng của `fe80::`). S14 "đóng tab" = trang tự rời đi (về `about:blank`) — như nhau ở thật và
+  đối chứng; pha b: worker cũ gửi yêu cầu "mở lại" mang mã của lần cài.
 
 ### 2.6. Tường lửa mức hệ điều hành (B4f, chỉ khi có rò)
 Chính sách theo vai trò, bằng tường lửa Windows (quy tắc theo đường dẫn chương trình) hoặc WFP:

@@ -11,7 +11,8 @@ const { khoiChay } = require('../../spike/cdp-pipe');
 
 const GOC = path.resolve(__dirname, '../..');
 // Mã thật = MỌI tệp .js trong spike/ (kể cả tệp thêm sau) TRỪ chính các tệp đối chứng; + mọi tệp sản phẩm trong src/.
-const TEP_DOI_CHUNG = new Set(['doi-chung-trinh-duyet.js', 'app-doi-chung.js', 'thu-doi-chung.js']);
+// thu-ranh-gioi.js: kịch bản đo B4e — chạy CẢ cấu hình thật và đối chứng (như thu-doi-chung.js), không phải đường sản phẩm.
+const TEP_DOI_CHUNG = new Set(['doi-chung-trinh-duyet.js', 'app-doi-chung.js', 'thu-doi-chung.js', 'thu-ranh-gioi.js']);
 const MA_THAT = fs.readdirSync(path.join(GOC, 'spike')).filter((t) => t.endsWith('.js') && !TEP_DOI_CHUNG.has(t)).map((t) => `spike/${t}`);
 function tepSrc(thu) {
   const ra = [];
@@ -25,6 +26,7 @@ function tepSrc(thu) {
 test('mã thật và src/ KHÔNG tham chiếu mã đối chứng', () => {
   const ds = [...MA_THAT.map((x) => path.join(GOC, x)), ...tepSrc(path.join(GOC, 'src'))];
   assert.ok(MA_THAT.includes('spike/cau-proxy.js') && MA_THAT.includes('spike/phien-mang.js') && MA_THAT.includes('spike/cdp-pipe.js'));
+  assert.ok(MA_THAT.includes('spike/app-ranh-gioi.js'), 'app thật của B4e phải được kiểm như mã thật');
   assert.ok(ds.length > MA_THAT.length);
   for (const t of ds) {
     const s = fs.readFileSync(t, 'utf8');

@@ -42,7 +42,32 @@ function coRanhGioiMang(congCau) {
   ];
 }
 
-// khoiChay({ exe, userDataDir, coThem, url, hetGioMs, troGiupJob, congCau }) -> { proc, gui(method, params, sessionId), onSuKien, dong(), daThoat, kenhDong, ... }
+// Cờ ĐO LƯỜNG (B4e, chỉ cho buổi đo; Phụ lục B.3): dựng ở ĐÂY từ giá trị đã kiểm chặt, người gọi không truyền cờ thô.
+//   doLuong.netLog: đường dẫn tuyệt đối Windows tới tệp .json => --log-net-log (nhật ký mạng của Chromium, chế độ mặc định).
+//   doLuong.spkiTin: [mã SPKI base64 SHA-256] => --ignore-certificate-errors-spki-list: CHỈ chấp nhận đúng khóa của chứng thư tự ký
+//     trên máy đích thử (không tắt kiểm chứng thư nói chung). Không đổi đường mạng (proxy/DNS/QUIC/WebRTC) theo bất kỳ cách nào.
+function coDoLuong(doLuong) {
+  if (doLuong === null || doLuong === undefined) return [];
+  if (typeof doLuong !== 'object') throw new Error('cdp-pipe: doLuong không hợp lệ');
+  const la = Object.keys(doLuong).filter((k) => !['netLog', 'spkiTin'].includes(k));
+  if (la.length) throw new Error(`cdp-pipe: doLuong có khóa lạ: ${la.join(' ')}`);
+  const co = [];
+  if (doLuong.netLog !== undefined) {
+    if (typeof doLuong.netLog !== 'string' || !/^[A-Za-z]:\\[^"*?<>|\r\n\t]+\.json$/.test(doLuong.netLog) || /\\\.\.?(\\|$)/.test(doLuong.netLog)) {
+      throw new Error('cdp-pipe: doLuong.netLog phải là đường dẫn tuyệt đối Windows tới tệp .json');
+    }
+    co.push(`--log-net-log=${doLuong.netLog}`);
+  }
+  if (doLuong.spkiTin !== undefined) {
+    if (!Array.isArray(doLuong.spkiTin) || !doLuong.spkiTin.length || doLuong.spkiTin.length > 4 || !doLuong.spkiTin.every((x) => /^[A-Za-z0-9+/]{43}=$/.test(String(x)))) {
+      throw new Error('cdp-pipe: doLuong.spkiTin phải là 1–4 mã SPKI base64 SHA-256');
+    }
+    co.push(`--ignore-certificate-errors-spki-list=${doLuong.spkiTin.join(',')}`);
+  }
+  return co;
+}
+
+// khoiChay({ exe, userDataDir, coThem, url, hetGioMs, troGiupJob, congCau, doLuong }) -> { proc, gui(method, params, sessionId), onSuKien, dong(), daThoat, kenhDong, ... }
 //   congCau: cổng cầu proxy của phiên (B4) => thêm cờ ranh giới mạng ở coRanhGioiMang. Không có => không cờ proxy (chỉ dùng
 //     cho thử B3 và cấu hình đối chứng không proxy).
 //   troGiupJob: { exe: no1td-job.exe, tenJob, app: {pid, taoUs}, tepKhoa } => Chromium được tạo qua tiến trình trợ giúp, NẰM
@@ -50,7 +75,7 @@ function coRanhGioiMang(congCau) {
 //     tepKhoa chứa "choPhep":"<pid>-<taoUs>" của nó mới tạo Chromium (người gọi ghi — xem khoa-ho-so.js). tepKhoa = null (chỉ
 //     dùng trong kịch bản thử Job, không qua khóa hồ sơ): cdp-pipe tự ghi tệp cho phép <userDataDir>.no1td-cho-phep.
 //     PID Chromium đến qua kênh báo cáo (fd 5) — chờ bằng `daTao`.
-function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs = 15000, spawnFn = spawn, troGiupJob = null, congCau = null }) {
+function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs = 15000, spawnFn = spawn, troGiupJob = null, congCau = null, doLuong = null }) {
   if (!exe || !fs.existsSync(exe)) throw new Error(`cdp-pipe: không thấy tệp chạy ${exe}`);
   if (!userDataDir) throw new Error('cdp-pipe: thiếu userDataDir');
   // Cờ thêm: DANH SÁCH CHO PHÉP (không phải danh sách cấm — Chromium trên Windows nhận cả "--", "-" và "/" làm tiền tố cờ, danh
@@ -61,7 +86,7 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
   if (typeof url !== 'string' || !/^(about:blank|https?:\/\/[^\s]+)$/.test(url)) throw new Error('cdp-pipe: url không hợp lệ');
   const coMang = congCau === null ? [] : coRanhGioiMang(congCau);
   fs.mkdirSync(userDataDir, { recursive: true });
-  const args = [...CO_CO_BAN, `--user-data-dir=${userDataDir}`, ...coMang, ...coThem, url];
+  const args = [...CO_CO_BAN, `--user-data-dir=${userDataDir}`, ...coMang, ...coDoLuong(doLuong), ...coThem, url];
   // stdio[3] và stdio[4] là pipe: Chromium đọc lệnh ở fd 3, ghi trả lời ở fd 4 (cả Windows và macOS/Linux).
   // Qua trợ giúp Job: thêm stdio[5] là kênh báo cáo của trợ giúp; fd 0..4 được trợ giúp chuyển nguyên cho Chromium.
   let tepChoPhep = null;
@@ -229,4 +254,4 @@ function khoiChay({ exe, userDataDir, coThem = [], url = 'about:blank', hetGioMs
   };
 }
 
-module.exports = { khoiChay, coRanhGioiMang, CO_CO_BAN, CO_THEM_CHO_PHEP };
+module.exports = { khoiChay, coRanhGioiMang, coDoLuong, CO_CO_BAN, CO_THEM_CHO_PHEP };

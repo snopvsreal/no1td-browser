@@ -1,5 +1,57 @@
 # Kết quả kiểm tra
 
+## Lượt 15 — 19/11/2026 (M2 bước B4e: công cụ cho buổi đo S1–S14 — CHƯA đo thật)
+
+Tệp mới: `tools/test-net/mac-b4.js` (Mac: máy đích + proxy HTTP/HTTPS/SOCKS5 + cổng điều khiển chỉ nhận từ máy thử; cặp đăng nhập giả
+sinh mỗi lần chạy, chỉ trong bộ nhớ), `tools/test-net/danh-gia-b4.js` (bộ chấm), `spike/thu-ranh-gioi.js` (kịch bản S1–S14, mỗi ca
+một bản ghi cấu hình thật + một bản ghi đối chứng), `spike/app-ranh-gioi.js` (app thật cho S7: có Job / không Job),
+`tools/test-net/trang-thu/sw.js`, `sw-thu.js` (S14), `test/test-net/b4e.test.js`. Sửa: `spike/cdp-pipe.js` (cờ đo lường `--log-net-log`,
+`--ignore-certificate-errors-spki-list` dựng từ giá trị đã kiểm — người gọi vẫn không truyền được cờ thô), `spike/phien-mang.js`
+(`doLuong`, `urlKhoiDong`, `onDaKhoiChay`), `spike/doi-chung-trinh-duyet.js`, `spike/app-doi-chung.js` (IPC), `tools/test-net/lib/ranh-gioi.js`,
+`tools/test-net/may-dich.js` (trang S14, `Alt-Svc` cho S4), `trang-thu.js` (`?chi=`), `buoi-do-b2b.ps1` (`-ThamSoKichBan`, chấm B4e,
+cảnh báo nhật ký Security bị ghi đè), runbook mục 4b, kế hoạch con mục 2.7.
+
+**Chạy thử trên MỘT máy** (máy đích giả ngay trên Windows, không ghi gói tin/WFP — chỉ kiểm cơ chế, không phải kết quả NT4):
+cấu hình thật S1–S6, S9, S10, S13, S14 (proxy HTTP), S7 (proxy SOCKS5) — xem dưới. Đối chứng dùng tên miền thử chưa rò được vì DNS
+của máy chưa trỏ về máy đích (buổi đo thật mới trỏ) — đúng dự kiến.
+
+Kết quả chạy thử, cấu hình thật (đọc từ net-log Chromium + nhật ký máy đích/proxy giả):
+- S1 (HTTP, HTTPS, WebSocket), S2 (WebRTC: trang gửi được danh sách ICE, bẫy STUN không nhận gói), S3 (tên ngẫu nhiên do proxy phân
+  giải), S4 (yêu cầu tới `s4.<vùng>:443` đi TCP qua cầu), S10 (localhost, 127.0.0.1, [::1], ::ffff:127.0.0.1, *.localhost, IP LAN,
+  ::ffff:IP LAN, IPv6 LAN — mọi đích chỉ qua cầu), S12 (proxy HTTPS qua IPv6, chặng proxy → đích IPv6): mọi yêu cầu mang mã đều chỉ có
+  chuỗi proxy là cầu; cấu hình proxy đọc lại từ net-log đúng "chỉ cầu, bỏ ngoại lệ loopback".
+- S5 (tắt proxy thử), S6 (tắt cầu): yêu cầu sau sự cố — của bộ hẹn giờ trang (11) và kích hoạt từ ngoài — đều chỉ thử qua cầu.
+- S9 (mất CDP): Job xác nhận rỗng sau 56 ms; lần kích hoạt sau đó thấy trình duyệt đã thoát nên không gọi.
+- S7 (proxy SOCKS5), 3 pha × có Job / không Job: cả 6 bản ghi thật trình duyệt thoát theo app trước lần kích hoạt. **Phát hiện:**
+  khi KHÔNG có Job, Chromium cũng tự thoát lúc app chết — vì pipe CDP đóng (lớp bảo vệ thứ hai, ngoài Job). Hệ quả: biến thể
+  "Job không dọn được" không giữ được trình duyệt sống sau khi app chết; trường hợp "trình duyệt sống, cầu chết" vẫn được đo ở S6.
+  Đối chứng tách khỏi app: sống tiếp, yêu cầu sau sự cố thử `direct://`.
+- S11 (20 giây — chạy thử): mọi lưu lượng nền của Chromium (google.com, clients2.google.com, gstatic) chỉ qua cầu.
+- S14 pha a: sau khi trang rời đi, chỉ worker phát yêu cầu; 8 yêu cầu sau khi tắt cầu đều chỉ thử qua cầu.
+
+**Phát hiện khi chạy thử (không rò, nhưng sản phẩm cần biết):**
+1. S13: trang khởi động truyền khi khởi chạy được tải TRƯỚC khi phần trả lời xác thực proxy (CDP Fetch) sẵn sàng ⇒ lỗi, không tải
+   (yêu cầu chỉ thử qua cầu — fail-closed). Sản phẩm phải mở trang đầu SAU khi bảo vệ sẵn sàng (như `moPhienMang` đã làm khi không
+   truyền trang khởi động). Bộ chấm ghi thành "phát hiện", không tính rò.
+2. S14 pha b: mở lại hồ sơ có service worker cũ — điều hướng do worker chặn rồi trả về mạng bị lỗi đường hầm (-111) và lệnh CDP
+   `Page.navigate` không trả lời; yêu cầu riêng của worker ("mở lại") vẫn đi đúng qua cầu → proxy. Không rò; nhưng trang có service
+   worker có thể không tải được qua proxy có mật khẩu — cần xem ở bước sau (đánh dấu cho B5/B8).
+3. Không Job, Chromium vẫn tự thoát khi app chết (pipe CDP đóng) — xem S7 ở trên.
+
+Thiết kế S13 sau sửa: cấu hình thật truyền một trang LÚC KHỞI CHẠY (chỉ đòi lần thử có trong net-log, chỉ qua cầu) + trang mở ngay khi
+phiên sẵn sàng và kích hoạt từ ngoài (phải tới máy đích qua proxy). Lần chạy cuối: trang lúc khởi chạy chỉ thử qua cầu rồi lỗi; trang
+sau và kích hoạt tới máy đích qua proxy.
+
+**Codex 12 lần** cho B4e. Lượt 1–2: bộ chấm đối chứng chưa buộc ba nguồn cùng MỘT kết nối, nhật ký cụt được tha quá rộng, kết luận
+"đạt" khi chưa đo hết, trình duyệt đối chứng có thể bị sót khi một bản ghi lỗi, S11 rút ngắn được, mô tả bí mật chưa đúng (cặp giả có
+trong bản ghi gói tin). Lượt 3–11: siết dần — ghép theo giao thức + IP đích chung + cổng nguồn + thời điểm; đủ bộ biến thể từng ca; chỉ tha
+nhật ký cụt khi JOB đóng trình duyệt sau lần giết app CHỦ ĐỘNG; quét tiến trình lỗi (CIM lỗi, thiếu dòng lệnh/thời điểm tạo) không bao
+giờ coi là "không còn tiến trình"; mọi thứ còn sót ⇒ dừng kịch bản và kê khai để kiểm tay. Lượt 12: không còn lỗi Nghiêm trọng hay Quan
+trọng (lỗi nhỏ về nhãn cảnh báo đã sửa).
+
+`npm test`: node 138/138, electron 66/66, manager 36/36; `check:electron-sqlite` đạt. Chưa có buổi đo thật nào — kết quả NT4 chờ 6 buổi
+đo trên hai máy (runbook mục 4b).
+
 ## Lượt 14 — 19/11/2026 (M2 bước B4d: cấu hình đối chứng; quyền hộp cát của CfT)
 
 Tệp mới: `spike/doi-chung-trinh-duyet.js` (MÃ ĐỐI CHỨNG cố ý không an toàn, mọi hàm đòi `khongAnToan: 'DOI-CHUNG'`), `spike/app-doi-chung.js`,

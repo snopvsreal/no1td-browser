@@ -21,6 +21,9 @@
 #        Khôi phục: gỡ đúng bản ghi buổi đo đã thêm, đọc lại xác nhận. (Phía Mac: Claude trên Mac thêm/gỡ bằng sudo ndp.)
 #   -KichBan <tệp .js trong tools\ hoặc spike\>  kịch bản đo trình duyệt chạy SAU lưu lượng đối chứng (độ phủ được kiểm lại ngay
 #        trong buổi), nhận: --thu-muc=<thư mục buổi đo> --may-dich=<IPv4> [--may-dich-v6=<IPv6>]. Mã thoát khác 0 => buổi đo lỗi.
+#   -ThamSoKichBan '--loai=http --ho=v4 --ca=S1,S2'  tham số thêm cho kịch bản (mỗi mục dạng --khoa=giá-trị, chỉ chữ/số/,._-).
+#   Kịch bản là spike/thu-ranh-gioi.js (B4e) => sau khi dừng ghi, chấm bằng tools/test-net/danh-gia-b4.js (máy đích: tools/test-net/
+#   mac-b4.js trên Mac). Mã thoát buổi đo khi có chấm B4e: 0 = mọi ca đạt; 2 = chưa chứng minh; 3 = có rò (KHÔNG ĐẠT).
 
 [CmdletBinding()]
 param(
@@ -28,6 +31,7 @@ param(
   [string]$IpMayDichV6,
   [string]$HangXomV6Mac,
   [string]$KichBan,
+  [string]$ThamSoKichBan,
   [string]$VungDns = 'thu.no1td',
   [int]$CongHttp = 8080, [int]$CongHttps = 8443, [int]$CongStun = 3478, [int]$CongDns = 53, [int]$CongQuic = 443,
   [int]$CongBay = 47999,
@@ -375,6 +379,14 @@ if ($KichBan) {
   if (-not ($KichBan -match '^(tools|spike)[\\/][A-Za-z0-9_\\/-]+\.js$') -or -not (Test-Path -LiteralPath $kb)) { Loi "-KichBan phải là tệp .js có thật trong tools\ hoặc spike\: $KichBan"; $sanSang = $false }
   else { Dat "Kịch bản đo trình duyệt: $KichBan" }
 }
+$dsThamSoKb = @()
+if ($ThamSoKichBan) {
+  if (-not $KichBan) { Loi '-ThamSoKichBan cần -KichBan'; $sanSang = $false }
+  $dsThamSoKb = @($ThamSoKichBan -split '\s+' | Where-Object { $_ })
+  $saiTs = @($dsThamSoKb | Where-Object { $_ -notmatch '^--[a-z0-9-]+=[A-Za-z0-9,._-]+$' })
+  if ($saiTs.Count) { Loi "-ThamSoKichBan có mục không hợp lệ: $($saiTs -join ' ')"; $sanSang = $false } else { Dat "Tham số kịch bản: $($dsThamSoKb -join ' ')" }
+}
+$laB4e = ($KichBan -replace '\\', '/') -eq 'spike/thu-ranh-gioi.js'
 if ($admin) {
   $pkChay = PhienPktmonDangChay
   if ($pkChay -eq $true) { Loi 'pktmon đang ghi cho việc khác (phiên PktMon đang chạy) — không can thiệp'; $sanSang = $false }
@@ -476,6 +488,7 @@ try {
     Muc "Kịch bản đo trình duyệt ($KichBan)"
     $a = @($KichBan, "--thu-muc=$thuMuc", "--may-dich=$IpMayDich")
     if ($IpMayDichV6) { $a += "--may-dich-v6=$IpMayDichV6" }
+    $a += $dsThamSoKb
     & node @a
     if ($LASTEXITCODE -ne 0) { throw "kịch bản $KichBan lỗi (mã $LASTEXITCODE)" }
   }
@@ -504,6 +517,12 @@ try {
   }
   [IO.File]::WriteAllText((Join-Path $thuMuc 'wfp.json'), (ConvertTo-Json @($wfp) -Depth 3), $Utf8)
   Dat "$(@($wfp).Count) sự kiện WFP chiều ra (trên $($ev.Count) sự kiện)"
+  # Nhật ký Security có giới hạn dung lượng và tự ghi đè sự kiện cũ: sự kiện cũ nhất còn lại phải trước lúc bắt đầu đo, nếu không
+  # là đã mất sự kiện WFP của đầu buổi (bộ chấm B4e coi là CHƯA CHỨNG MINH).
+  $cuNhat = Get-WinEvent -LogName Security -MaxEvents 1 -Oldest -ErrorAction SilentlyContinue
+  $msCuNhat = if ($cuNhat) { [long]([DateTimeOffset]$cuNhat.TimeCreated).ToUnixTimeMilliseconds() } else { $null }
+  [IO.File]::WriteAllText((Join-Path $thuMuc 'wfp-meta.json'), (ConvertTo-Json ([ordered]@{ suKienCuNhat = $msCuNhat; batDau = [long]([DateTimeOffset]$tBatDau).ToUnixTimeMilliseconds(); ketThuc = [long]([DateTimeOffset]$tKetThuc).ToUnixTimeMilliseconds() })), $Utf8)
+  if ($null -eq $msCuNhat -or $cuNhat.TimeCreated -gt $tBatDau.AddSeconds(-5)) { ChuY 'Nhật ký Security đã ghi đè sự kiện của đầu buổi đo — thiếu WFP (buổi đo nên ngắn hơn)' }
   $doXong = $true
 } catch {
   Loi "Buổi đo dừng: $_"
@@ -524,6 +543,14 @@ $a = @('tools/test-net/do-phu.js', "--ke-khai=$(Join-Path $thuMuc 'doi-chung.jso
 if (Test-Path -LiteralPath $pcap) { $a += "--pcap=$pcap" }
 & node @a
 $ma = $LASTEXITCODE
+if ($laB4e) {
+  Muc 'Chấm ranh giới mạng B4e (S1–S14)'
+  $msTu = [long]([DateTimeOffset]$tBatDau).ToUnixTimeMilliseconds(); $msDen = [long]([DateTimeOffset]$tKetThuc).ToUnixTimeMilliseconds()
+  & node 'tools/test-net/danh-gia-b4.js' "--thu-muc=$thuMuc" "--mac=$IpMayDich" "--ip-may-thu=$($ipMayThu -join ',')" "--ghi-tu=$msTu" "--ghi-den=$msDen"
+  $maB4 = $LASTEXITCODE
+  if ($ma -ne 0) { ChuY 'Độ phủ công cụ đo trong buổi này CHƯA ĐẠT — kết quả B4e không dùng được (chưa chứng minh)'; if ($maB4 -eq 0) { $maB4 = 2 } }
+  $ma = $maB4
+}
 Write-Host ''
 Write-Host "Mọi tệp của buổi đo: $thuMuc (không lên git)."
 exit $ma

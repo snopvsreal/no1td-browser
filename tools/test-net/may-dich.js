@@ -118,15 +118,19 @@ function taoMayDich({
       urlHong: !u, ma, host: req.headers.host || null, ua: req.headers['user-agent'] || null });
     const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...KHONG_LUU_DEM }); res.end(JSON.stringify(obj)); };
     if (!u) return json(400, { ok: false });
+    // Ca S4 (B4e): tên bắt đầu "s4." qua HTTPS được báo có HTTP/3 ở cổng QUIC-bẫy — mời trình duyệt thử QUIC (UDP).
+    if (dich === 'https' && congThat.quic && /^s4\./i.test(String(req.headers.host || ''))) res.setHeader('Alt-Svc', `h3=":${congThat.quic}"; ma=300`);
+    const tep = (ten, kieu) => { res.writeHead(200, { 'Content-Type': `${kieu}; charset=utf-8`, ...KHONG_LUU_DEM }); return res.end(fs.readFileSync(path.join(THU_MUC_TRANG, ten))); };
     try {
-      if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/trang-thu')) {
+      if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/trang-thu')) return tep('index.html', 'text/html');
+      if (req.method === 'GET' && u.pathname === '/trang-thu.js') return tep('trang-thu.js', 'text/javascript');
+      // Ca S14 (B4e): trang đăng ký service worker và chính service worker.
+      if (req.method === 'GET' && u.pathname === '/sw-thu') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...KHONG_LUU_DEM });
-        return res.end(fs.readFileSync(path.join(THU_MUC_TRANG, 'index.html')));
+        return res.end('<!doctype html><meta charset="utf-8"><title>no1td S14</title><p id="tt">…</p><script src="/sw-thu.js"></script>');
       }
-      if (req.method === 'GET' && u.pathname === '/trang-thu.js') {
-        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', ...KHONG_LUU_DEM });
-        return res.end(fs.readFileSync(path.join(THU_MUC_TRANG, 'trang-thu.js')));
-      }
+      if (req.method === 'GET' && u.pathname === '/sw-thu.js') return tep('sw-thu.js', 'text/javascript');
+      if (req.method === 'GET' && u.pathname === '/sw.js') return tep('sw.js', 'text/javascript');
       if (req.method === 'GET' && u.pathname === '/cau-hinh.json') {
         return json(200, { congStun: congThat.stun, congHttp: congThat.http, vungDns });
       }

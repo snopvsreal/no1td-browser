@@ -14,6 +14,9 @@
   const thamSo = new URLSearchParams(location.search);
   const goc = /^[A-Za-z0-9_-]{1,40}$/.test(thamSo.get('ma') || '') ? thamSo.get('ma') : `trang-${ngauNhien(8)}`;
   $('ma').textContent = goc;
+  // ?chi=http,ws,ice,dns: chỉ chạy các phần nêu (B4e: mỗi ca kích thích đúng loại lưu lượng của nó). Không có = chạy hết.
+  const chi = new Set(String(thamSo.get('chi') || 'http,ws,ice,dns').split(','));
+  const co = (x) => chi.has(x);
   $('vt').textContent = `${Intl.DateTimeFormat().resolvedOptions().timeZone} · ${navigator.language} · ${navigator.languages.join(', ')}`;
 
   let cauHinh = {};
@@ -22,7 +25,7 @@
   // 1. Mỗi giây một yêu cầu mới (mã tăng dần) — nguồn yêu cầu sau sự cố số 1 (Phụ lục B.3).
   let gui = 0;
   let loi = 0;
-  setInterval(async () => {
+  if (co('http')) setInterval(async () => {
     gui += 1;
     try {
       const r = await fetch(`/t/${goc}-${gui}?r=${ngauNhien(6)}`, { cache: 'no-store' });
@@ -35,7 +38,8 @@
   }, 1000);
 
   // 2. WebSocket cùng máy đích.
-  try {
+  if (!co('ws')) $('ws').textContent = 'không thử';
+  else try {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?ma=${goc}-ws`);
     let n = 0;
     ws.onopen = () => {
@@ -50,7 +54,9 @@
   }
 
   // 3. WebRTC: thu thập ứng viên ICE qua STUN bẫy trên máy đích, gửi danh sách trang thấy về máy đích.
-  if (cauHinh.congStun && window.RTCPeerConnection) {
+  if (!co('ice')) {
+    $('ice').textContent = 'không thử';
+  } else if (cauHinh.congStun && window.RTCPeerConnection) {
     try {
       const host = location.hostname.includes(':') ? `[${location.hostname}]` : location.hostname;
       const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:${host}:${cauHinh.congStun}` }] });
@@ -62,7 +68,7 @@
       pc.onicegatheringstatechange = () => {
         if (pc.iceGatheringState !== 'complete') return;
         if (!ung.length) $('ice').textContent = 'không có ứng viên nào';
-        fetch('/ice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ma: `${goc}-ice`, ungVien: ung }) }).catch(() => {});
+        fetch(`/ice?ma=${goc}-ice`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ma: `${goc}-ice`, ungVien: ung }) }).catch(() => {});
         pc.close();
       };
       await pc.setLocalDescription(await pc.createOffer());
@@ -74,7 +80,9 @@
   }
 
   // 4. DNS: tên ngẫu nhiên trong vùng của DNS bẫy (chỉ khi máy đích được cấu hình vùng).
-  if (cauHinh.vungDns) {
+  if (!co('dns')) {
+    $('dns').textContent = 'không thử';
+  } else if (cauHinh.vungDns) {
     const ten = `${goc.toLowerCase().replace(/_/g, '-')}-dns-${ngauNhien(6)}.${cauHinh.vungDns}`;
     // Trang KHÔNG biết truy vấn DNS có tới DNS bẫy hay không — bằng chứng duy nhất là nhật ký DNS của máy đích.
     // (Trang HTTPS có thể bị chặn "mixed content" vì yêu cầu này là HTTP.)

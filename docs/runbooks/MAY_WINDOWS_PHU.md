@@ -154,6 +154,43 @@ trên máy và chỉ đúng bước. Ba việc có thể cần làm:
 
 ---
 
+## 4b. Buổi đo B4e: trình duyệt có lộ IP thật không (S1–S14, ~30 phút mỗi buổi)
+
+Mục đích ([kế hoạch con B4](../plans/M2_B4_RANH_GIOI_MANG.md) mục 2.3): chạy trình duyệt thật qua cầu proxy và chứng minh nó **không
+kết nối thẳng** trong 14 tình huống (proxy chết, cầu chết, app chết, mất kênh điều khiển, khởi động, service worker, WebRTC, DNS,
+QUIC, đích nội bộ, IPv6, để chạy không 10 phút). Mỗi tình huống chạy thêm một **đối chứng** cố ý cấu hình sai để chứng minh công
+cụ đo bắt được rò. Mỗi buổi đo một tổ hợp: loại proxy thử (`http`, `https`, `socks5`) × chặng Windows → proxy (`v4`, `v6`) —
+**6 buổi**. Trong buổi đo, máy Windows không duyệt web được, và nhiều cửa sổ Chrome thử tự bật lên rồi tự đóng — đừng bấm vào chúng.
+
+### 4b.1. Trên Mac (Claude trên Mac làm giúp được)
+1. Lấy bản mới: `git switch m2-thu-nghiem && git pull`.
+2. Bản ghi hàng xóm IPv6 tĩnh cho Windows (router chặn dò tìm IPv6 giữa hai máy Wi-Fi, như buổi B2b):
+   `sudo ndp -s <IPv6 Windows> <MAC card Wi-Fi Windows>` — bạn tự gõ mật khẩu Mac. Kiểm: `ndp -an`. Cuối buổi: `sudo ndp -d <IPv6 Windows>`.
+3. Chạy máy đích + 3 proxy thử (một cửa sổ, để chạy suốt các buổi):
+   ```bash
+   npm run spike:mac-b4 -- --ip-may-thu=<IPv4 Windows>,<IPv6 Windows…> --ip-mac=<IPv4 Mac> --ip-mac-v6=<IPv6 Mac>
+   ```
+   macOS hỏi "cho phép node nhận kết nối đến" → **Cho phép**. Cặp đăng nhập proxy là giả, tự sinh mỗi lần chạy, chỉ nằm trong
+   bộ nhớ; máy Windows tự lấy qua cổng điều khiển (chỉ nhận từ máy Windows). Dòng nào có `⚠ IP THẬT CỦA MÁY THỬ` là máy đích
+   thấy IP thật — trong buổi đo, chuyện này **phải** xảy ra ở các lần đối chứng, và không được xảy ra ở cấu hình thật (bộ chấm
+   tự phân biệt theo thời gian).
+
+### 4b.2. Trên Windows
+1. Kiểm tra (không cần quyền quản trị): như 4.1 nhưng thêm kịch bản —
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\test-net\windows\buoi-do-b2b.ps1 -ChiKiemTra -IpMayDich <IPv4 Mac> -IpMayDichV6 <IPv6 Mac> -HangXomV6Mac <MAC Wi-Fi Mac> -KichBan spike/thu-ranh-gioi.js -ThamSoKichBan '--loai=http --ho=v4'
+   ```
+2. PowerShell **"Run as administrator"**, cùng lệnh **bỏ** `-ChiKiemTra`. Bạn tự bấm UAC. Không đóng cửa sổ (~30 phút).
+   Sáu buổi: `-ThamSoKichBan` lần lượt là `'--loai=http --ho=v4'`, `'--loai=https --ho=v4'`, `'--loai=socks5 --ho=v4'`,
+   `'--loai=http --ho=v6'`, `'--loai=https --ho=v6'`, `'--loai=socks5 --ho=v6'`. Chạy lại riêng vài ca: thêm `--ca=S5,S9`.
+3. Cuối buổi phải thấy `Mọi thiết lập đã về như trước buổi đo.`, bảng độ phủ (B2b) và **bảng S1–S14** (đã ẩn IP):
+   `ĐẠT` / `KHÔNG ĐẠT` (có rò) / `CHƯA CHỨNG MINH` (thiếu bằng chứng — kèm lý do) / `Không áp dụng`. Báo Claude kết quả.
+   Nếu thấy dòng `Nhật ký Security đã ghi đè sự kiện của đầu buổi đo`: buổi đó quá dài so với dung lượng nhật ký của Windows —
+   báo Claude để chạy lại thành hai nửa (`--ca=S1,S2,S3,S4,S5,S6,S7` và `--ca=S9,S10,S11,S12,S13,S14`).
+4. Bị ngắt giữa chừng: `-KhoiPhuc` như 4.3. Trình duyệt thử còn sót (cửa sổ Chrome thử không tự đóng): đóng bằng nút X.
+
+---
+
 ## 5. Sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
