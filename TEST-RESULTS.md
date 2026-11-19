@@ -1,5 +1,44 @@
 # Kết quả kiểm tra
 
+## Lượt 5 — 19/11/2026 (M2 bước B0 trên Windows: Codex kiểm bù M0–M1, sửa lỗi)
+
+Windows 10 IoT Enterprise LTSC 21H2 (10.0.19044, x64) · Dell G5 5590, i5-8300H, 7,8 GB RAM · Node.js 24.22.1 ·
+Electron 45.3.3 (Node nhúng 24.22.3, SQLite 3.54.1) · nhánh `m2-thu-nghiem`. **Lần đầu chạy trên Windows.**
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run test:node` | **Đạt 39/39** (thêm: tạo sẵn A/B hỏng giữa chừng được làm lại; process-probe Windows: biến môi trường sai nội dung, `electron.exe` không đọc được đường dẫn, và **một ca chạy script PowerShell thật** với thư mục tên tiếng Việt và thư mục cùng tiền tố `dist-old`) |
+| `npm run test:electron -- --require-process-check` | **Đạt 66/66, 0 SKIP** — quan sát tiến trình bằng PowerShell trên Windows |
+| `npm run test:manager` | **Đạt 36/36** (thêm 7: chuyển hướng thật không bị chặn nhầm; chính sách scheme; **iframe thật trong Chromium**: chuyển hướng máy chủ và `src` trực tiếp sang giao thức lạ đều phát sự kiện khung con và bị app chặn, `defaultPrevented = true`, iframe hợp lệ vẫn tải) |
+| `npm run check:electron-sqlite` | **Đạt** |
+| Thủ công | Cổng 47321 bị chiếm + `--start-url` ngoài: app vẫn mở cửa sổ quản lý; log chỉ ghi `https://example.com/` (đã bỏ `?token=…`). process-probe chạy thật từ `node.exe` trong thư mục tên tiếng Việt: nhận đúng |
+| Codex (B0) | Lần 1 không đọc được tệp (sandbox Windows chặn mọi lệnh; cần `-c 'windows.sandbox="unelevated"'`) — **không tính**. Lần 2: 5 phát hiện (4 Quan trọng, 1 Nhỏ), cả 5 có thật, đã sửa (bảng dưới) |
+
+| # | Phát hiện Codex | Đánh giá | Cách sửa |
+|---|---|---|---|
+| 1 | Quan trọng: app chết sau migration mà trước khi tạo A/B thì lần sau không tạo nữa | Có thật | CSDL mới: mọi migration + tạo A/B trong **một** transaction (`openProfileStore(file, { seedOnCreate })`) |
+| 2 | Quan trọng: `--start-url` và lỗi `loadURL` ghi nguyên URL (có thể chứa token) | Có thật | Log chỉ ghi `scheme://host/…` (bỏ đường dẫn, query, fragment, đăng nhập); URL không phải http(s) chỉ ghi scheme; lỗi `loadURL` chỉ ghi mã lỗi |
+| 3 | Quan trọng: chưa lọc `will-redirect` và điều hướng iframe | Có thật | Thêm `will-redirect`, `will-frame-navigate`; khung chính chỉ http(s); iframe thêm `about:blank`, `about:srcdoc`, `data:`, `blob:` có nguồn http(s) |
+| 4 | Quan trọng: process-probe Windows có thể báo `clear` giả với đường dẫn tiếng Việt | Có thật | So khớp ngay trong PowerShell: thư mục truyền qua biến môi trường, xác nhận từng ký tự; khớp đúng ranh giới thư mục; `electron.exe` không đọc được đường dẫn => `unobservable` |
+
+Codex kiểm lại sau khi sửa: **lần 1** nêu #2 còn lộ đường dẫn, #3 kiểm thử dùng sự kiện giả và chính sách `about:`/`blob:` quá rộng,
+#4 còn đường `clear` giả — cả ba có thật, đã sửa như bảng trên. **Lần 2** (lần đầu lỗi do nháy kép trong lệnh PowerShell, không tính):
+xác nhận #2 đã xử lý và kiểm thử iframe thật có giá trị; nêu #4 còn hai điểm (đường dẫn rỗng, khớp nhầm tiền tố) — có thật, đã sửa.
+**Lần 3** (chỉ process-probe): **không có phát hiện Nghiêm trọng**; xác nhận 4 điểm trước đã sửa đúng. Nêu: đường dẫn tương đương
+(8.3, junction, `\\?\`) — đã sửa bằng giải đường dẫn thật (`realpathSync.native`), có ca thật qua junction; dọn dẹp kiểm thử thật
+chưa chắc — đã sửa (chờ tiến trình thoát thật, đăng ký dọn trước, đối chứng `dist-old` còn sống). Không chạy Codex lần 4 vì lần 3 không còn lỗi nghiêm trọng.
+Giới hạn còn lại: tiến trình bị ẩn hoàn toàn khỏi danh sách (người dùng khác/quyền hạn chế) không phát hiện được; Electron trong
+kiểm thử do chính bộ kiểm thử chạy cùng người dùng nên rủi ro thấp, và kiểm thử còn kiểm mã thoát + khóa thư mục dữ liệu.
+
+Giới hạn đã chấp nhận: (a) CSDL **đã** bị tạo dở bởi mã cũ (thiếu A/B nhưng schema > 0) không tự sửa — không phân biệt được với việc
+người dùng chủ ý xóa A/B (Codex đồng ý); máy Windows này bắt đầu với CSDL mới nên không bị. (b) Iframe cho phép `data:` và `blob:`
+nguồn web là lựa chọn chức năng, không phải kiểm tra nguồn gốc. (c) Log vẫn ghi tên máy chủ của start URL.
+| 5 | Nhỏ: luôn mở cổng fixture, cổng bận thì thoát kể cả khi có `--start-url` | Có thật | Chỉ mở fixture khi kiểm thử hoặc không có `--start-url`; báo lỗi rõ khi cổng bận |
+
+Chưa kiểm tra / còn tồn tại: luồng thoát Electron (`before-quit`, `will-prevent-unload`) vẫn chưa có kiểm thử tự động.
+Ca Chromium thật mới phủ iframe sang giao thức lạ; các scheme khác (`file:`, `chrome:`…) và chuyển hướng khung chính sang
+scheme nguy hiểm chỉ được thử bằng sự kiện phát tới listener thật. Cổng fixture bận + `--start-url` chỉ kiểm thủ công.
+
 ## Lượt 4 — 18/11/2026 (sửa lỗi M1 theo Codex, kế hoạch tổng thể v1.4)
 
 macOS 27.2 (arm64) · Node.js 26.13.0 · Electron 45.3.3

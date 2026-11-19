@@ -102,6 +102,30 @@ async function main() {
   check('tiêu đề cửa sổ C đổi theo tên mới', s.cTitleAfterRename.startsWith('no1td · Thử C đổi tên'), s.cTitleAfterRename);
   check('không sửa được partition', s.updateForbiddenField.ok === false && s.updateForbiddenField.code === 'NO1TD_INVALID_PROFILE', s.updateForbiddenField);
   check('không xóa được C khi đang mở', s.removeWhileOpen.ok === false && s.removeWhileOpen.code === 'NO1TD_PROFILE_OPEN', s.removeWhileOpen);
+
+  const rr = s.realRedirect;
+  check('chuyển hướng thật: sự kiện will-redirect có url và isMainFrame (đối chứng)',
+    typeof rr.url === 'string' && rr.url === rr.expectedUrl && rr.isMainFrame === true, rr);
+  check('chuyển hướng http hợp lệ không bị chặn', rr.loadError === null && rr.finalUrl === rr.expectedUrl, rr);
+  const np = s.navPolicy;
+  const mustBlock = ['redirectMainFile', 'redirectMainMailto', 'redirectMainData', 'redirectSubFile',
+    'frameSubFile', 'frameSubCustom', 'frameSubChrome', 'frameSubAboutOther', 'frameSubBlobFile'];
+  const mustAllow = ['redirectMainHttps', 'redirectSubData', 'frameSubAbout', 'frameSubAboutBlank', 'frameSubBlob', 'frameSubHttps'];
+  check('chặn chuyển hướng/điều hướng iframe sang file:, mailto:, chrome:, giao thức lạ; khung chính chặn cả data:',
+    mustBlock.every((k) => np[k] === true), np);
+  check('không chặn nhầm: https; iframe về about:, data:, blob:', mustAllow.every((k) => np[k] === false), np);
+
+  // Điều hướng iframe thật trong Chromium (trang /frame-test, CSP cho phép giao thức thử => chỉ app chặn).
+  const rf = s.realFrameNav;
+  const evOf = (ev, url) => rf.events.find((e) => e.ev === ev && e.url === url);
+  const redir = evOf('will-redirect', 'no1td-thu:chuyen-huong');
+  const direct = evOf('will-frame-navigate', 'no1td-thu:truc-tiep');
+  check('iframe thật: chuyển hướng máy chủ sang giao thức lạ phát will-redirect (khung con) và bị app chặn',
+    redir?.isMainFrame === false && redir?.prevented === true, rf);
+  check('iframe thật: src trực tiếp sang giao thức lạ phát will-frame-navigate (khung con) và bị app chặn',
+    direct?.isMainFrame === false && direct?.prevented === true, rf);
+  check('iframe thật: không khung nào kết thúc ở giao thức lạ; iframe hợp lệ vẫn tải được',
+    !rf.frameUrls.some((u) => u.startsWith('no1td-thu:')) && rf.frameUrls.includes(new URL('/', s.realRedirect.expectedUrl).href), rf);
   check('đóng cửa sổ rồi xóa C được', s.removeAfterClose.ok === true, s.removeAfterClose);
   check('xóa C lần nữa: không tìm thấy', s.removeAgain.ok === false && s.removeAgain.code === 'NO1TD_PROFILE_NOT_FOUND', s.removeAgain);
   check('partition của C không còn cookie sau khi xóa', s.cPartitionCookiesAfterRemove === 0, s.cPartitionCookiesAfterRemove);

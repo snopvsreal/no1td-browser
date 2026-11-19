@@ -13,6 +13,7 @@ const DEFAULT_PORT = 47321;
 const HTTP_COOKIE = 'no1td_http';
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 ngày
 const VALUE_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const TEST_SCHEME = 'no1td-thu'; // giao thức giả cho kiểm thử chặn điều hướng
 
 // Danh sách trắng, không phục vụ tệp tùy ý => không có path traversal.
 const STATIC = {
@@ -64,6 +65,25 @@ function handler(req, res) {
       httpOnlyCookie: cookies[HTTP_COOKIE] ?? null,
       cookieNames: Object.keys(cookies).sort(),
     }));
+  }
+
+  // Chuyển hướng hợp lệ (http -> trang chủ fixture), dùng để kiểm thử bộ lọc will-redirect không chặn nhầm.
+  if (url.pathname === '/redirect-web' && req.method === 'GET') {
+    return send(res, 302, 'text/plain; charset=utf-8', 'Found', { Location: '/' });
+  }
+  // Chuyển hướng sang giao thức gọi ứng dụng ngoài (giả, không ứng dụng nào đăng ký) — phải bị app chặn.
+  if (url.pathname === '/redirect-blocked' && req.method === 'GET') {
+    return send(res, 302, 'text/plain; charset=utf-8', 'Found', { Location: `${TEST_SCHEME}:chuyen-huong` });
+  }
+  // Trang thử điều hướng iframe thật. CSP CHO PHÉP giao thức thử để chính app (không phải CSP) phải chặn.
+  if (url.pathname === '/frame-test' && req.method === 'GET') {
+    const body = '<!doctype html><meta charset="utf-8"><title>frame-test</title>'
+      + '<iframe id="redir" src="/redirect-blocked"></iframe>'
+      + `<iframe id="direct" src="${TEST_SCHEME}:truc-tiep"></iframe>`
+      + '<iframe id="ok" src="/"></iframe>';
+    return send(res, 200, 'text/html; charset=utf-8', body, {
+      'Content-Security-Policy': `default-src 'self'; frame-src 'self' ${TEST_SCHEME}:; script-src 'none'; object-src 'none'; base-uri 'none'`,
+    });
   }
 
   const entry = req.method === 'GET' ? STATIC[url.pathname] : undefined;

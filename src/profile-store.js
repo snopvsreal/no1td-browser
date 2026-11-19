@@ -152,14 +152,44 @@ function defaultProfileDbPath(userDataDir) {
   return path.join(userDataDir, DB_FILE_NAME);
 }
 
+// CSDL vừa tạo (user_version = 0): chạy MỌI migration và tạo các hồ sơ có sẵn trong CÙNG một transaction.
+// App chết hoặc lỗi giữa chừng thì không có gì được ghi, user_version vẫn 0, lần mở sau làm lại từ đầu.
+// (Nếu tách riêng như migrate(), chết sau migration mà trước khi tạo hồ sơ thì lần sau sẽ không tạo nữa.)
+function createFreshWithSeed(db, seed, ts) {
+  const rows = seed.map((p) => {
+    const id = p.id ?? crypto.randomUUID();
+    const row = { id: String(id), name: normalizeName(p.name), partition: p.partition ?? `persist:no1td-profile-${id}`,
+      notes: normalizeNotes(p.notes ?? ''), ts };
+    if (!PARTITION_RE.test(row.partition)) throw validationError(`partition không hợp lệ: ${row.partition}`);
+    return row;
+  });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const m of MIGRATIONS) m.up(db);
+    db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`);
+    const insert = db.prepare(`INSERT INTO profiles (id, name, partition, notes, created_at, updated_at)
+                               VALUES (:id, :name, :partition, :notes, :ts, :ts)`);
+    for (const row of rows) insert.run(row);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    err.message = `tạo CSDL hồ sơ mới thất bại: ${err.message}`;
+    throw err;
+  }
+  return rows.map((r) => r.id);
+}
+
 // Mở (hoặc tạo) CSDL hồ sơ và nâng schema lên bản mới nhất.
-//   file: đường dẫn tệp, hoặc ':memory:'
-//   now : hàm trả về thời điểm ISO (tiêm vào khi kiểm thử)
-function openProfileStore(file, { now = () => new Date().toISOString() } = {}) {
+//   file        : đường dẫn tệp, hoặc ':memory:'
+//   now         : hàm trả về thời điểm ISO (tiêm vào khi kiểm thử)
+//   seedOnCreate: [{ name, partition?, notes?, id? }] — chỉ tạo khi CSDL vừa được tạo lần này,
+//                 cùng transaction với migration (xem createFreshWithSeed). Xóa hết sau đó thì không tạo lại.
+function openProfileStore(file, { now = () => new Date().toISOString(), seedOnCreate = [] } = {}) {
   const { DatabaseSync } = loadSqlite();
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
   let initialSchemaVersion;
+  let seededIds = [];
   try {
     db.exec('PRAGMA busy_timeout = 5000');
     // Kiểm tra version TRƯỚC khi đổi journal_mode, để không chạm vào tệp của bản mới hơn.
@@ -167,7 +197,11 @@ function openProfileStore(file, { now = () => new Date().toISOString() } = {}) {
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA synchronous = FULL');
     db.exec('PRAGMA foreign_keys = ON');
-    migrate(db);
+    if (initialSchemaVersion === 0 && seedOnCreate.length > 0) {
+      seededIds = createFreshWithSeed(db, seedOnCreate, now());
+    } else {
+      migrate(db);
+    }
   } catch (err) {
     db.close();
     throw err;
@@ -192,6 +226,8 @@ function openProfileStore(file, { now = () => new Date().toISOString() } = {}) {
     schemaVersion: () => getSchemaVersion(db),
     // Phiên bản schema lúc mở, trước migration. 0 = CSDL vừa được tạo lần này.
     initialSchemaVersion: () => initialSchemaVersion,
+    // Hồ sơ tạo sẵn từ seedOnCreate trong lần mở này ([] nếu CSDL đã có từ trước).
+    seededOnCreate: () => seededIds.map((id) => rowToProfile(stmt.get.get(id))).filter(Boolean),
 
     listProfiles: () => stmt.list.all().map(rowToProfile),
     getProfile: (id) => rowToProfile(stmt.get.get(String(id))),

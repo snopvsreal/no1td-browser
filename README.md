@@ -113,7 +113,7 @@ npm start -- --no1td-data-dir=./.manual-data           # chọn thư mục dữ 
 - Thư mục dữ liệu mặc định (khi chạy từ mã nguồn): `./.no1td-data`.
   Dữ liệu của từng hồ sơ nằm ở `<dữ liệu>/Partitions/no1td-profile-a` và `.../no1td-profile-b`.
 - Cũng có thể dùng biến môi trường `NO1TD_DATA_DIR`, `NO1TD_START_URL`, `NO1TD_FIXTURE_PORT`.
-- Cổng fixture cố định (mặc định 47321) vì origin gồm cả cổng; đổi cổng = đổi origin = dữ liệu cũ không còn thấy.
+- Cổng fixture cố định (mặc định 47321) vì origin gồm cả cổng; đổi cổng = đổi origin = dữ liệu cũ không còn thấy. Có `--start-url` thì không mở cổng fixture (cổng bận không làm app thoát).
 - Đóng cả hai cửa sổ là thoát hẳn ứng dụng, trên cả macOS (khác thói quen macOS, có chủ đích để dễ kiểm thử).
 
 Trong cửa sổ quản lý, bấm **Mở** ở `Hồ sơ A` và `Hồ sơ B`. Trên trang fixture: nhập một giá trị giả →
@@ -192,7 +192,7 @@ không thêm dependency. `src/main.js` mở tệp này khi khởi động (lỗi
 - Bảng `profiles`: `id`, `name` (1–100 ký tự), `partition` (`persist:…`, duy nhất, không đổi được sau khi tạo),
   `notes`, `created_at`, `updated_at`, `last_opened_at`. Partition mặc định `persist:no1td-profile-<id>`;
   có thể truyền `persist:no1td-profile-a`/`-b` để giữ dữ liệu đợt 0.
-- API: `openProfileStore(file)` → `listProfiles`, `getProfile`, `getProfileByPartition`, `createProfile`,
+- API: `openProfileStore(file, { seedOnCreate? })` (CSDL mới: migration + tạo sẵn hồ sơ trong một transaction; xem `seededOnCreate()`) → `listProfiles`, `getProfile`, `getProfileByPartition`, `createProfile`,
   `updateProfile` (`name`, `notes`, `lastOpenedAt`), `deleteProfile` (chỉ xóa metadata, không xóa thư mục partition),
   `markDeleting`, `listDeleting` (trạng thái đang xóa, schema v3), `schemaVersion`, `initialSchemaVersion` (phiên bản lúc mở; 0 = CSDL vừa tạo), `close`.
 - Migration: phiên bản lưu ở `PRAGMA user_version`; v1 tạo bảng, v2 thêm `notes`, `last_opened_at`, v3 thêm `deleting_at`.

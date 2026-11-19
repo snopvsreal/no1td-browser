@@ -7,7 +7,8 @@
 // đúng kiểu, rồi mới chuyển cho profile-store (nơi kiểm tra độ dài/định dạng).
 
 // Hồ sơ của đợt 0. Khi CSDL hồ sơ được tạo lần đầu, tạo sẵn hai hồ sơ này trỏ vào
-// đúng partition cũ để không mất cookie/đăng nhập đã có.
+// đúng partition cũ để không mất cookie/đăng nhập đã có. main.js truyền danh sách này vào
+// openProfileStore(file, { seedOnCreate }) để việc tạo nằm cùng transaction với migration.
 const LEGACY_PROFILES = Object.freeze([
   Object.freeze({ name: 'Hồ sơ A', partition: 'persist:no1td-profile-a' }),
   Object.freeze({ name: 'Hồ sơ B', partition: 'persist:no1td-profile-b' }),
@@ -22,13 +23,6 @@ function serviceError(code, message) {
   return e;
 }
 
-// Chỉ tạo khi CSDL vừa được tạo (schema trước migration = 0) và chưa có hồ sơ nào.
-// Người dùng xóa hết hồ sơ sau đó thì KHÔNG tạo lại.
-function seedLegacyProfiles(store) {
-  if (store.initialSchemaVersion() !== 0) return [];
-  if (store.listProfiles().length > 0) return [];
-  return LEGACY_PROFILES.map((p) => store.createProfile({ name: p.name, partition: p.partition }));
-}
 
 function windowTitle(profile) {
   return `${APP_LABEL} · ${profile.name}`;
@@ -189,7 +183,6 @@ function toIpcError(err) {
 
 module.exports = {
   LEGACY_PROFILES,
-  seedLegacyProfiles,
   windowTitle,
   createProfileService,
   toIpcError,

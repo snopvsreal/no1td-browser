@@ -24,7 +24,7 @@ const { app, BrowserWindow, session, ipcMain, Menu, dialog } = require('electron
 const { PROFILES } = require('./profiles');
 const { startFixtureServer, DEFAULT_PORT } = require('./fixture-server');
 const { openProfileStore, defaultProfileDbPath } = require('./profile-store');
-const { seedLegacyProfiles, windowTitle, createProfileService, toIpcError } = require('./profile-service');
+const { LEGACY_PROFILES, windowTitle, createProfileService, toIpcError } = require('./profile-service');
 
 const MANAGER_HTML = path.join(__dirname, 'manager', 'index.html');
 const MANAGER_URL = pathToFileURL(MANAGER_HTML).href;
@@ -90,6 +90,32 @@ function isWebUrl(u) {
   }
 }
 
+// iframe: ngoài http(s) chỉ cho thêm nội dung trong trang mà trang web thường dùng:
+//   about:blank, about:srcdoc; data:; blob: có nguồn http(s).
+// Chặn mọi thứ khác (file:, chrome:, devtools:, about: khác, giao thức gọi ứng dụng ngoài…).
+const SUBFRAME_ABOUT = new Set(['about:blank', 'about:srcdoc']);
+function isSubframeUrl(u) {
+  if (isWebUrl(u)) return true;
+  let url;
+  try { url = new URL(u); } catch { return false; }
+  if (url.protocol === 'data:') return true;
+  if (url.protocol === 'about:') return SUBFRAME_ABOUT.has(`about:${url.pathname}`);
+  if (url.protocol === 'blob:') return isWebUrl(url.pathname);
+  return false;
+}
+
+// Dạng an toàn để ghi log: chỉ scheme và máy chủ. Bỏ tên đăng nhập/mật khẩu, đường dẫn, query, fragment
+// (đều có thể chứa token, vd. /reset/<mã>). URL không phải http(s) chỉ ghi scheme.
+function redactUrl(u) {
+  try {
+    const { protocol, host } = new URL(u);
+    if (protocol !== 'http:' && protocol !== 'https:') return `${protocol} (đã ẩn nội dung)`;
+    return `${protocol}//${host}/…`;
+  } catch {
+    return '(URL không hợp lệ, không ghi nội dung)';
+  }
+}
+
 function hardenSession(ses) {
   // Từ chối mặc định các quyền nhạy cảm (camera, mic, vị trí, thông báo…).
   ses.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -109,6 +135,15 @@ function hardenWebContents(wc, profile) {
   allowUnloadWhenQuitting(wc);
   wc.on('will-navigate', (event, url) => {
     if (!isWebUrl(url)) event.preventDefault();
+  });
+  // Chuyển hướng từ máy chủ và điều hướng trong iframe không đi qua will-navigate.
+  wc.on('will-redirect', (event, legacyUrl) => {
+    const url = event.url ?? legacyUrl;
+    if (!(event.isMainFrame === false ? isSubframeUrl(url) : isWebUrl(url))) event.preventDefault();
+  });
+  wc.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return; // khung chính: will-navigate ở trên
+    if (!isSubframeUrl(event.url)) event.preventDefault();
   });
   wc.on('will-attach-webview', (event) => event.preventDefault());
   // Popup (vd. cửa sổ đăng nhập OAuth do trang mở) vẫn ở cùng hồ sơ,
@@ -166,7 +201,8 @@ function createProfileWindow(profile, index, url) {
   // loadURL có thể reject (vd. ERR_ABORTED khi trang tự chuyển hướng);
   // giữ lỗi lại thay vì để thành unhandled rejection.
   const loaded = win.loadURL(url).then(() => null, (err) => {
-    if (!TEST_PHASE) console.warn(`[no1td] ${profile.id}: loadURL: ${err.message}`);
+    // Không ghi err.message: Electron đưa nguyên URL (có thể có token) vào đó.
+    if (!TEST_PHASE) console.warn(`[no1td] ${profile.id}: loadURL: ${err.code || 'lỗi'} ${redactUrl(err.url || url)}`);
     return err;
   });
   return { profile, win, ses, loaded };
@@ -375,7 +411,7 @@ function buildMenu() {
 function openStoreOrExit() {
   const dbFile = defaultProfileDbPath(app.getPath('userData'));
   try {
-    profileStore = openProfileStore(dbFile);
+    profileStore = openProfileStore(dbFile, { seedOnCreate: LEGACY_PROFILES });
   } catch (err) {
     const msg = `Không mở được CSDL hồ sơ ${dbFile}: ${err.message}`;
     console.error('[no1td]', msg);
@@ -384,7 +420,7 @@ function openStoreOrExit() {
     app.exit(6);
     return false;
   }
-  const seeded = seedLegacyProfiles(profileStore);
+  const seeded = profileStore.seededOnCreate();
   if (seeded.length) console.log(`[no1td] tạo sẵn ${seeded.length} hồ sơ từ đợt 0: ${seeded.map((p) => p.name).join(', ')}`);
   profileService = createProfileService(profileStore, runtime);
   // Làm tiếp các lượt xóa dở từ lần chạy trước (lỗi hoặc app thoát giữa chừng).
@@ -447,6 +483,56 @@ async function runManagerTestPhase() {
   r.steps.updateForbiddenField = await call(`no1td.update(${JSON.stringify(cId)}, { partition: 'persist:x' })`);
   r.steps.removeWhileOpen = await call(`no1td.remove(${JSON.stringify(cId)})`);
 
+  // Bộ lọc điều hướng trên cửa sổ hồ sơ thật (đã qua hardenWebContents).
+  // (1) Đối chứng sự kiện thật: chuyển hướng http hợp lệ phải có event.url/isMainFrame và không bị chặn.
+  const cWc = cWin.webContents;
+  const realRedirect = {};
+  const onRealRedirect = (event, legacyUrl) => {
+    Object.assign(realRedirect, { url: event.url ?? legacyUrl, isMainFrame: event.isMainFrame });
+  };
+  cWc.on('will-redirect', onRealRedirect);
+  const redirectErr = await cWc.loadURL(new URL('/redirect-web', startUrl).href).then(() => null, (e) => e.code || String(e));
+  cWc.off('will-redirect', onRealRedirect);
+  r.steps.realRedirect = { ...realRedirect, loadError: redirectErr, finalUrl: cWc.getURL(), expectedUrl: new URL('/', startUrl).href };
+  // (2) Chính sách: phát sự kiện với URL nguy hiểm/hợp lệ tới đúng các listener đã gắn, ghi bị chặn hay không.
+  const blocked = (name, url, isMainFrame) => {
+    let prevented = false;
+    cWc.emit(name, { url, isMainFrame, preventDefault() { prevented = true; } }, url);
+    return prevented;
+  };
+  r.steps.navPolicy = {
+    redirectMainFile: blocked('will-redirect', 'file:///C:/Windows/win.ini', true),
+    redirectMainMailto: blocked('will-redirect', 'mailto:thu@example.invalid', true),
+    redirectMainData: blocked('will-redirect', 'data:text/html,x', true),
+    redirectMainHttps: blocked('will-redirect', 'https://example.invalid/', true),
+    redirectSubFile: blocked('will-redirect', 'file:///C:/Windows/win.ini', false),
+    redirectSubData: blocked('will-redirect', 'data:text/html,x', false),
+    frameSubFile: blocked('will-frame-navigate', 'file:///C:/Windows/win.ini', false),
+    frameSubCustom: blocked('will-frame-navigate', 'no1td-thu:mo-ung-dung', false),
+    frameSubChrome: blocked('will-frame-navigate', 'chrome://settings', false),
+    frameSubAboutOther: blocked('will-frame-navigate', 'about:settings', false),
+    frameSubBlobFile: blocked('will-frame-navigate', 'blob:file:///x', false),
+    frameSubAbout: blocked('will-frame-navigate', 'about:srcdoc', false),
+    frameSubAboutBlank: blocked('will-frame-navigate', 'about:blank', false),
+    frameSubBlob: blocked('will-frame-navigate', 'blob:https://example.invalid/x', false),
+    frameSubHttps: blocked('will-frame-navigate', 'https://example.invalid/', false),
+  };
+  // (3) Điều hướng iframe THẬT trong Chromium: chuyển hướng máy chủ và src trực tiếp sang giao thức lạ.
+  // Ghi lại sự kiện thật (listener gắn SAU bộ lọc của app) và URL cuối của từng iframe.
+  const realNav = [];
+  const recRedirect = (e, legacyUrl) => realNav.push({ ev: 'will-redirect', url: e.url ?? legacyUrl, isMainFrame: e.isMainFrame, prevented: e.defaultPrevented });
+  const recFrame = (e) => realNav.push({ ev: 'will-frame-navigate', url: e.url, isMainFrame: e.isMainFrame, prevented: e.defaultPrevented });
+  cWc.on('will-redirect', recRedirect);
+  cWc.on('will-frame-navigate', recFrame);
+  await cWc.loadURL(new URL('/frame-test', startUrl).href).catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 2000)); // chờ các iframe điều hướng xong
+  cWc.off('will-redirect', recRedirect);
+  cWc.off('will-frame-navigate', recFrame);
+  r.steps.realFrameNav = {
+    events: realNav,
+    frameUrls: cWc.mainFrame.frames.map((f) => f.url),
+  };
+
   // Đóng cửa sổ C rồi xóa.
   await new Promise((resolve) => { cWin.once('closed', resolve); cWin.close(); });
   r.steps.removeAfterClose = await call(`no1td.remove(${JSON.stringify(cId)})`);
@@ -461,30 +547,34 @@ app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(async () => {
   if (!gotLock) return;
-  let fixtureOrigin;
-  let server;
-  try {
-    ({ server, origin: fixtureOrigin } = await startFixtureServer(FIXTURE_PORT));
-  } catch (err) {
-    const msg = `Không mở được fixture server trên 127.0.0.1:${FIXTURE_PORT}: ${err.message}`;
-    console.error('[no1td]', msg);
-    writeTestResult({ ok: false, error: msg });
-    app.exit(4);
-    return;
+  // Fixture server chỉ mở khi cần: chế độ kiểm thử, hoặc không có start-url (trang mặc định là fixture).
+  // Có start-url bên ngoài thì không phụ thuộc cổng fixture (cổng bận không làm app thoát).
+  const externalStartUrl = TEST_PHASE ? null : (argValue('start-url') || process.env.NO1TD_START_URL || null);
+  let fixtureOrigin = null;
+  if (!externalStartUrl) {
+    let server;
+    try {
+      ({ server, origin: fixtureOrigin } = await startFixtureServer(FIXTURE_PORT));
+    } catch (err) {
+      const msg = `Không mở được fixture server trên 127.0.0.1:${FIXTURE_PORT}: ${err.message}`;
+      console.error('[no1td]', msg);
+      writeTestResult({ ok: false, error: msg });
+      if (!TEST_PHASE) dialog.showErrorBox('no1td', `${msg}\nCó thể một cửa sổ no1td khác đang chạy, hoặc chạy với --start-url=<địa chỉ web>.`);
+      app.exit(4);
+      return;
+    }
+    app.on('will-quit', () => server.close());
   }
-  app.on('will-quit', () => server.close());
 
-  startUrl = TEST_PHASE
-    ? `${fixtureOrigin}/`
-    : (argValue('start-url') || process.env.NO1TD_START_URL || `${fixtureOrigin}/`);
+  startUrl = externalStartUrl || `${fixtureOrigin}/`;
   if (!isWebUrl(startUrl)) {
-    console.error('[no1td] start-url phải là http(s):', startUrl);
+    console.error('[no1td] start-url phải là http(s):', redactUrl(startUrl));
     app.exit(5);
     return;
   }
 
   console.log(`[no1td] userData = ${app.getPath('userData')}`);
-  console.log(`[no1td] start URL = ${startUrl}`);
+  console.log(`[no1td] start URL = ${redactUrl(startUrl)}`);
 
   if (LEGACY_TEST) {
     await runLegacyTest(fixtureOrigin);

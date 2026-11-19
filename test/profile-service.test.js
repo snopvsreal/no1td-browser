@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { openProfileStore } = require('../src/profile-store');
 const {
-  seedLegacyProfiles, createProfileService, windowTitle, toIpcError, LEGACY_PROFILES,
+  createProfileService, windowTitle, toIpcError, LEGACY_PROFILES,
 } = require('../src/profile-service');
 
 function fakeRuntime() {
@@ -37,29 +37,44 @@ function tmpDb(t) {
   return path.join(dir, 'p.sqlite');
 }
 
+const openSeeded = (file) => openProfileStore(file, { seedOnCreate: LEGACY_PROFILES });
+
 test('CSDL mới: tạo sẵn hồ sơ A/B trỏ vào partition đợt 0; mở lại không tạo thêm', (t) => {
   const file = tmpDb(t);
-  const s1 = openProfileStore(file);
-  const seeded = seedLegacyProfiles(s1);
+  const s1 = openSeeded(file);
+  const seeded = s1.seededOnCreate();
   assert.deepEqual(seeded.map((p) => [p.name, p.partition]), LEGACY_PROFILES.map((p) => [p.name, p.partition]));
   s1.close();
 
-  const s2 = openProfileStore(file);
+  const s2 = openSeeded(file);
   t.after(() => s2.close());
   assert.equal(s2.initialSchemaVersion() > 0, true);
-  assert.deepEqual(seedLegacyProfiles(s2), []);
+  assert.deepEqual(s2.seededOnCreate(), []);
   assert.equal(s2.listProfiles().length, 2);
 });
 
 test('xóa hết hồ sơ rồi mở lại: không tự tạo lại A/B', (t) => {
   const file = tmpDb(t);
-  const s1 = openProfileStore(file);
-  for (const p of seedLegacyProfiles(s1)) s1.deleteProfile(p.id);
+  const s1 = openSeeded(file);
+  for (const p of s1.seededOnCreate()) s1.deleteProfile(p.id);
   s1.close();
-  const s2 = openProfileStore(file);
+  const s2 = openSeeded(file);
   t.after(() => s2.close());
-  assert.deepEqual(seedLegacyProfiles(s2), []);
+  assert.deepEqual(s2.seededOnCreate(), []);
   assert.equal(s2.listProfiles().length, 0);
+});
+
+test('tạo sẵn hỏng giữa chừng: không ghi gì (schema vẫn 0), lần mở sau tạo đủ A và B', (t) => {
+  const file = tmpDb(t);
+  // Hồ sơ thứ hai trùng partition => lệnh tạo thứ hai lỗi SAU khi migration và hồ sơ thứ nhất đã chạy.
+  const broken = [LEGACY_PROFILES[0], { name: 'Trùng', partition: LEGACY_PROFILES[0].partition }];
+  assert.throws(() => openProfileStore(file, { seedOnCreate: broken }), /UNIQUE/);
+
+  const s = openSeeded(file);
+  t.after(() => s.close());
+  assert.equal(s.initialSchemaVersion(), 0, 'lần lỗi trước không được để lại schema');
+  assert.deepEqual(s.listProfiles().map((p) => p.partition), LEGACY_PROFILES.map((p) => p.partition));
+  assert.deepEqual(s.seededOnCreate().map((p) => p.name), LEGACY_PROFILES.map((p) => p.name));
 });
 
 test('create: partition do ứng dụng sinh, renderer không chọn được; từ chối trường lạ và kiểu sai', (t) => {

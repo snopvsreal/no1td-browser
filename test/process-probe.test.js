@@ -71,18 +71,114 @@ test('quan sát được, còn helper Electron => running, liệt kê đúng dò
   assert.deepEqual(r.processes, [helper]);
 });
 
-test('Windows: so khớp không phân biệt hoa thường, dùng PowerShell', () => {
-  const winDist = 'C:\\Proj\\node_modules\\electron\\dist';
-  let cmd;
-  const out = [
-    `${SELF}\tC:\\Program Files\\nodejs\\node.exe\tnode test\\persistence.test.js`,
-    '55\tc:\\proj\\NODE_MODULES\\electron\\dist\\electron.exe\t"electron.exe" --type=renderer',
-    '',
-  ].join('\r\n');
-  const r = probeElectronProcesses({ distDir: winDist, platform: 'win32', selfPid: SELF, run: (c) => { cmd = c; return out; } });
+const WIN_DIST_VI = 'C:\\Dự án\\no1td\\node_modules\\electron\\dist';
+const codes = (s) => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)).join(',');
+const winOut = (distDir, ...rows) => [`DIST\t${codes(distDir)}`, ...rows, ''].join('\r\n');
+
+test('Windows: dùng PowerShell, truyền distDir qua biến môi trường, đọc cờ khớp do PowerShell tính', () => {
+  let cmd; let args; let env;
+  const out = winOut('C:\\Proj\\node_modules\\electron\\dist',
+    `${SELF}\t0\tC:\\Program Files\\nodejs\\node.exe`,
+    '55\t1\tc:\\proj\\NODE_MODULES\\electron\\dist\\electron.exe');
+  const r = probeElectronProcesses({
+    distDir: 'C:\\Proj\\node_modules\\electron\\dist', platform: 'win32', selfPid: SELF,
+    run: (c, a, e) => { cmd = c; args = a; env = e; return out; },
+  });
   assert.equal(cmd, 'powershell.exe');
+  assert.deepEqual(env, { NO1TD_PROBE_DIST: 'C:\\Proj\\node_modules\\electron\\dist', NO1TD_PROBE_EXE: 'electron.exe' });
+  assert.doesNotMatch(args.join(' '), /Proj/, 'distDir không được nằm trong dòng lệnh');
   assert.equal(r.state, 'running');
   assert.equal(r.processes.length, 1);
+});
+
+test('Windows: Node ở đường dẫn ASCII, Electron ở đường dẫn tiếng Việt bị hiển thị lỗi => vẫn running (cờ khớp)', () => {
+  // Đường dẫn hiển thị bị hỏng mã hóa, nhưng kết luận dựa vào cờ khớp của PowerShell nên không ra "clear" giả.
+  const out = winOut(WIN_DIST_VI,
+    `${SELF}\t0\tC:\\Program Files\\nodejs\\node.exe`,
+    '55\t1\tC:\\D? ?n\\no1td\\node_modules\\electron\\dist\\electron.exe');
+  const r = probeElectronProcesses({ distDir: WIN_DIST_VI, platform: 'win32', selfPid: SELF, run: () => out });
+  assert.equal(r.state, 'running');
+});
+
+test('Windows: PowerShell nhận sai/thiếu distDir => unobservable, KHÔNG báo clear giả', () => {
+  // Gồm cả chuỗi sai nhưng CÙNG độ dài ("?" thay cho "ự", "á").
+  const sameLengthWrong = WIN_DIST_VI.replace('ự', '?').replace('á', '?');
+  for (const header of ['DIST\t', `DIST\t${codes(sameLengthWrong)}`, 'LEN\t40', '']) {
+    const out = [header, `${SELF}\t0\tC:\\node.exe`, ''].join('\r\n');
+    const r = probeElectronProcesses({ distDir: WIN_DIST_VI, platform: 'win32', selfPid: SELF, run: () => out });
+    assert.equal(r.state, 'unobservable', `header ${JSON.stringify(header)}`);
+  }
+});
+
+test('Windows: không thấy chính tiến trình kiểm thử => unobservable', () => {
+  const out = winOut(WIN_DIST_VI, '4\t0\tSystem');
+  const r = probeElectronProcesses({ distDir: WIN_DIST_VI, platform: 'win32', selfPid: SELF, run: () => out });
+  assert.equal(r.state, 'unobservable');
+});
+
+test('Windows: electron.exe không đọc được đường dẫn => unobservable, KHÔNG báo clear giả', () => {
+  const out = winOut(WIN_DIST_VI, `${SELF}\t0\tC:\\node.exe`, '4\t0\t', '77\t?\t');
+  const r = probeElectronProcesses({ distDir: WIN_DIST_VI, platform: 'win32', selfPid: SELF, run: () => out });
+  assert.equal(r.state, 'unobservable');
+  assert.match(r.reason, /không đọc được đường dẫn/);
+});
+
+// ---- Chạy script PowerShell THẬT (chỉ trên Windows) ----
+// Một tiến trình node.exe chạy từ thư mục tên tiếng Việt; tìm nó từ node.exe hiện tại.
+const winOnly = { skip: process.platform !== 'win32' && 'chỉ chạy trên Windows' };
+test('Windows thật: tìm đúng tiến trình trong thư mục tiếng Việt, không khớp thư mục cùng tiền tố, clear sau khi dừng', winOnly, async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { spawn } = require('node:child_process');
+  // Đăng ký dọn dẹp TRƯỚC khi tạo gì: tạo thư mục/liên kết lỗi giữa chừng vẫn được dọn.
+  const kids = [];
+  const stop = (k) => (k.exitCode !== null || k.signalCode !== null
+    ? Promise.resolve()
+    : new Promise((r) => { k.once('exit', r); k.kill(); }));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'no1td-probe-'));
+  t.after(async () => {
+    await Promise.all(kids.map(stop)); // chờ thoát thật rồi mới xóa tệp đang chạy
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+  const dist = path.join(root, 'Dự án ốc', 'dist');
+  const distOld = `${dist}-old`;
+  fs.mkdirSync(dist, { recursive: true });
+  fs.mkdirSync(distOld, { recursive: true });
+  const exe = path.join(dist, 'node.exe');
+  const exeOld = path.join(distOld, 'node.exe');
+  for (const target of [exe, exeOld]) {
+    try { fs.linkSync(process.execPath, target); } catch { fs.copyFileSync(process.execPath, target); }
+  }
+  // Junction trỏ tới dist: tìm qua đường dẫn junction vẫn phải ra đúng tiến trình.
+  const viaJunction = path.join(root, 'loi-tat');
+  fs.symlinkSync(dist, viaJunction, 'junction');
+
+  const startIn = async (file) => {
+    const k = spawn(file, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    kids.push(k);
+    await new Promise((resolve, reject) => { k.once('spawn', resolve); k.once('error', reject); });
+    return k;
+  };
+  const opts = { distDir: dist, exeName: 'node.exe' };
+
+  const oldOnly = await startIn(exeOld);
+  const oldProbe = probeElectronProcesses({ distDir: distOld, exeName: 'node.exe' });
+  assert.equal(oldProbe.state, 'running', 'đối chứng: tiến trình "dist-old" phải đang chạy và nhìn thấy được');
+  assert.equal(probeElectronProcesses(opts).state, 'clear', 'tiến trình trong "dist-old" không được tính là "dist"');
+
+  const kid = await startIn(exe);
+  const running = probeElectronProcesses(opts);
+  assert.equal(running.state, 'running', running.reason || '');
+  assert.equal(running.processes.length, 1);
+  assert.ok(running.processes[0].startsWith(`${kid.pid}\t1\t`), running.processes[0]);
+  const junction = probeElectronProcesses({ distDir: viaJunction, exeName: 'node.exe' });
+  assert.equal(junction.state, 'running', `tìm qua junction: ${junction.reason || junction.state}`);
+
+  await stop(kid);
+  assert.equal(oldOnly.exitCode, null, 'đối chứng "dist-old" vẫn còn chạy khi kiểm "clear"');
+  assert.equal(probeElectronProcesses(opts).state, 'clear');
+  await stop(oldOnly);
 });
 
 test('waitForElectronExit: chờ tới khi helper thoát', async () => {
