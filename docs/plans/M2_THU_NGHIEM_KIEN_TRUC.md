@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (M2-0, M2-1, M2-4, M2-5 đồng ý; M2-2 chưa mua proxy; M2-3 xem mục 9). Đang làm trên nhánh `m2-thu-nghiem`. **B0 xong 19/11/2026** (lượt 5 `TEST-RESULTS.md`). **B1 xong 19/11/2026**: tệp cài + hướng dẫn, kiểm thử Windows đạt (lượt 6), chủ dự án đã xác nhận cấu hình 4.2 (N = 15). **B2a (bộ công cụ đo) xong 19/11/2026** (lượt 7). **B2b: đã chuẩn bị xong (lượt 8), chờ buổi đo với chủ dự án** (runbook mục 4). |
+| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (M2-0, M2-1, M2-4, M2-5 đồng ý; M2-2 chưa mua proxy; M2-3 xem mục 9). Đang làm trên nhánh `m2-thu-nghiem`. **B0 xong 19/11/2026** (lượt 5 `TEST-RESULTS.md`). **B1 xong 19/11/2026**: tệp cài + hướng dẫn, kiểm thử Windows đạt (lượt 6), chủ dự án đã xác nhận cấu hình 4.2 (N = 15). **B2a (bộ công cụ đo) xong 19/11/2026** (lượt 7). **B2b: đã chuẩn bị xong (lượt 8); buổi đo tạm hoãn theo chủ dự án (19/11/2026), BẮT BUỘC chạy trước mọi phép đo B4.** **B3: đã làm và kiểm trên Windows 19/11/2026** (lượt 9 `TEST-RESULTS.md`; NT3 5×100 đạt, Phụ lục C 17/17, NT11 23/23) — **lệch thiết kế "trợ giúp giữ handle Job thay vì app" (A.1) đã được chủ dự án duyệt 19/11/2026** (lượt 9). |
 | **Phiên bản** | v2.0 — 18/11/2026. Codex kiểm 10 lần (v1.0 → v1.9); lần 10 không còn vấn đề nghiêm trọng — xem Phụ lục E. |
 | **Căn cứ** | Kế hoạch tổng thể v1.4: Phần 5.3, 8, 9.5, 10, 11 (M2), 17. Đã duyệt: D1 (M2 là thử nghiệm có quyền dừng), D2 (ưu tiên Windows). |
 | **Thời lượng** | 3–4 tuần làm việc; +1–2 tuần nếu phải thử tường lửa mức hệ điều hành. Chủ dự án thao tác trên máy Windows khoảng 4–6 buổi (mỗi buổi ≤ 1 giờ). |

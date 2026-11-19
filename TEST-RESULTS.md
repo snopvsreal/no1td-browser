@@ -1,5 +1,48 @@
 # Kết quả kiểm tra
 
+## Lượt 9 — 19/11/2026 (M2 bước B3: CDP qua pipe, CfT ghim, trợ giúp Job Object, khóa hồ sơ, vòng đời, NT3, NT11)
+
+Cùng máy Windows. Mã thử nghiệm trong `spike/` (không vào sản phẩm). CfT **158.0.8127.36** ghim trong `spike/kernel-lock.json`
+(SHA-256 zip + chrome.exe + cả cây giải nén 305 tệp). Trợ giúp `spike/job/no1td-job.cs` (biên dịch bằng csc có sẵn của .NET 4).
+
+| Hạng mục | Kết quả |
+|---|---|
+| Pipe (`thu-pipe.js`, `thu-pipe-electron.js`) | **Đạt** — Chrome đã cài (chữ ký Google LLC hợp lệ) và CfT; từ Node và từ tiến trình chính Electron 45: bắt tay CDP, **0 cổng TCP nghe** trong cây, đóng pipe ⇒ cả cây thoát ~0,9 giây |
+| Job Object (`thu-job.js`) | **10/10** — tạo Chromium bằng `JOB_LIST` (không khoảng hở); 12/12 tiến trình trong Job; đóng thường / app chết / trợ giúp bị giết ⇒ cả cây bị dọn ~0,6–1,2 giây; **đối chứng cháu mất cha**: tiến trình cháu không thấy qua ảnh chụp cây nhưng VẪN trong Job và bị dọn, trợ giúp ghi xác nhận Job rỗng |
+| Vòng đời Phụ lục C (`thu-vong-doi.js`) | **17/17** — ở TỪNG khoảng (lấy khóa, trợ giúp chạy, đã cho phép, đã tạo/gán Job, đã ghi danh tính, đang chạy, đang đóng): app thứ hai bị từ chối "đang mở", giết app ⇒ cây cũ bị dọn, 0 chrome.exe của hồ sơ, mở lại đúng một lần; hai app cùng lúc ⇒ đúng một mở; PID dùng lại (lệch 1 µs) ⇒ không đụng; Chromium ngoài chiếm thư mục giữa chừng ⇒ không mở, không đụng nó, không kẹt khóa; tiến trình con bị tạm dừng ⇒ vẫn dọn trong 10 giây; trợ giúp bị giết đột ngột (mất bằng chứng) ⇒ **giữ khóa + hướng dẫn**, làm theo hướng dẫn ⇒ mở lại được |
+| Tách dữ liệu NT11 (`thu-tach-du-lieu.js`) | **23/23** — A/B mỗi bên 4 loại (cookie JS, cookie HttpOnly, localStorage, IndexedDB) qua khởi động lại; **A và B chạy đồng thời** ghi/đọc xen kẽ không thấy nhau; C mới tinh trống; trang không thấy require/process/IPC; mỗi lần đóng có xác nhận |
+| **NT3 vòng đời 5 hồ sơ × 100 vòng** (`thu-vong-lap.js`, chạy riêng, không việc khác song song) | **ĐẠT 500/500** trong 33 phút: 0 tiến trình sót (kể cả hậu duệ còn thấy), 0 khóa kẹt, 0 thư mục chưa nhả, 0 lần bị từ chối, 0 lần đóng không xác nhận, 0 lỗi; 10–15 tiến trình/vòng. Thời gian đóng đo được: trung vị 6,0 s, p95 7,7 s, **lớn nhất 9,6 s** (gần ngưỡng 10 s — phần lớn là chi phí đo: 3 truy vấn WMI mỗi lần kiểm × 5 hồ sơ song song; lần chạy ngắn 1–3,5 s) |
+| Kiểm thử đơn vị khóa + cờ (`test/spike/*.test.js`) | **33/33 + 2/2** (khóa giả lập mọi ca Phụ lục C, khóa dọn/cướp, tranh chấp 10 lệnh, xác nhận Job rỗng, khởi động lại máy, cờ cấm mọi tiền tố `--`/`-`/`/`) |
+| `npm test` / `check:electron-sqlite` | **Đạt** — node 100/100, electron 66/66, manager 36/36; sqlite đạt |
+
+Phát hiện quan trọng khi chạy thật:
+- **Node/Electron (libuv) tự đưa mọi tiến trình con vào một Job riêng có KILL_ON_JOB_CLOSE**: app chết ⇒ Windows giết trợ giúp
+  ngay, trợ giúp không kịp dọn và ghi xác nhận. Kết quả "app chết ⇒ cây được dọn" ở các lần trước một phần là nhờ Job của libuv.
+  Đã chạy trợ giúp `detached` để trợ giúp tự theo dõi app (kiểm lại bằng ca B, ca E và Phụ lục C).
+- Chromium tự ghi `debug.log` cạnh chrome.exe khi bị dừng đột ngột ⇒ là ngoại lệ duy nhất khi băm cây CfT.
+- Thiết kế cuối: bằng chứng "cả cây đã thoát" là **Job rỗng** (ActiveProcesses = 0) do trợ giúp xác nhận — báo qua kênh cho app
+  và ghi tệp `<khóa>.job-rong`; ảnh chụp cây tiến trình chỉ là lớp kiểm thêm. Trợ giúp chỉ tạo Chromium sau khi thấy "cho phép"
+  mang danh tính của nó trong tệp khóa ⇒ khóa chưa có danh tính trợ giúp thì chắc chắn chưa có Chromium.
+
+Codex (B3): 8 lượt chỉ đọc. Các phát hiện Nghiêm trọng đã sửa: cuộc đua khóa dọn sót và gỡ khóa dọn không kiểm chủ (thẻ + khóa
+cướp); danh tính theo mili giây dễ trùng (micro giây, kiểm trên cùng handle); PID app bị dùng lại (trợ giúp kiểm danh tính app);
+kill lúc khởi chạy phải dọn rồi mở đúng một lần (giao thức "cho phép"); Chromium ngoài chiếm thư mục (khởi chạy hỏng ⇒ không mở,
+dọn phiên); đọc khóa cũ (đọc lại sau khi xác định app chết); gỡ khóa khi chưa chứng minh mọi hậu duệ đã thoát (chuyển bằng chứng
+sang Job rỗng + tệp xác nhận); cờ thêm lách được bằng "-" hoặc "/" (đổi sang danh sách cho phép). Quan trọng đã sửa: băm cả cây CfT,
+tar theo đường dẫn tuyệt đối, lỗi spawn trợ giúp, tệp khóa ghi dở (tạo nguyên tử), đạt giả trong các kịch bản thử (Job/pipe/NT3/
+NT11). Lượt 8 chỉ còn một điểm Quan trọng trong phép thử pipe (con sinh sau ảnh chụp) — đã sửa, chạy lại đạt. Dừng vòng Codex ở đây.
+
+Lệch so với kế hoạch đã duyệt (**chủ dự án đã duyệt 19/11/2026**): A.1 ghi "handle Job do app giữ, app chết ⇒ handle cuối đóng". Bản làm:
+**trợ giúp giữ handle Job** và tự theo dõi app (giữ handle tiến trình app, kiểm đúng danh tính); app chết ⇒ trợ giúp dọn cả Job,
+xác nhận rỗng rồi thoát; trợ giúp bị giết ⇒ handle Job đóng ⇒ Windows dọn cây (ca C). Lý do: chỉ trợ giúp (còn sống) mới xác
+nhận được Job rỗng để làm bằng chứng gỡ khóa.
+
+Giới hạn còn lại đã ghi trong mã: (1) mô hình tin cậy — tiến trình cùng người dùng Windows được tin (khóa chống tai nạn, không chống
+mã độc cùng người dùng); (2) Chromium ngoài app mở đúng khoảng giữa "kiểm lockfile" và "tạo Chromium" chỉ được phát hiện qua
+ProcessSingleton (khởi chạy hỏng ⇒ không mở); (3) CfT không có chữ ký riêng, tin lần tải đầu; (4) "thiếu quyền đóng" chỉ kiểm bằng
+kiểm thử giả; (5) trợ giúp bị giết đột ngột ⇒ giữ khóa tới khi người dùng làm theo hướng dẫn hoặc khởi động lại máy; (6) tạo tệp
+khóa dùng liên kết cứng — cần NTFS.
+
 ## Lượt 8 — 19/11/2026 (M2 bước B2b: chuẩn bị buổi đo độ phủ — CHƯA chạy buổi đo)
 
 Cùng máy Windows. Thêm: `doi-chung.js` (lưu lượng đối chứng), `lib/pcapng.js`, `do-phu.js` (phân tích theo bảng B.4),

@@ -9,7 +9,7 @@
     "start": "electron .",
     "start:fixture": "electron . --no1td-data-dir=./.no1td-data",
     "test": "npm run test:node && npm run test:electron && npm run test:manager",
-    "test:node": "node --test test/fixture-server.test.js test/process-probe.test.js test/profile-store.test.js test/profile-service.test.js test/test-net/cong-cu-do.test.js test/test-net/do-phu.test.js",
+    "test:node": "node --test test/fixture-server.test.js test/process-probe.test.js test/profile-store.test.js test/profile-service.test.js test/test-net/cong-cu-do.test.js test/test-net/do-phu.test.js test/spike/khoa-ho-so.test.js test/spike/cdp-pipe.test.js",
     "test:fixture": "node --test test/fixture-server.test.js",
     "test:store": "node --test test/profile-store.test.js",
     "test:electron": "node test/persistence.test.js",
@@ -23,7 +23,13 @@
     "spike:proxy": "node tools/test-net/proxy-thu.js",
     "spike:bay": "node tools/test-net/bay-loopback.js",
     "spike:doi-chung": "node tools/test-net/doi-chung.js",
-    "spike:do-phu": "node tools/test-net/do-phu.js"
+    "spike:do-phu": "node tools/test-net/do-phu.js",
+    "spike:tai-cft": "node spike/tai-cft.js",
+    "spike:thu-pipe": "node spike/thu-pipe.js",
+    "spike:thu-job": "node spike/thu-job.js",
+    "spike:thu-vong-doi": "node spike/thu-vong-doi.js",
+    "spike:thu-tach": "node spike/thu-tach-du-lieu.js",
+    "spike:thu-vong-lap": "node spike/thu-vong-lap.js"
   },
   "engines": {
     "node": ">=22.13.0"

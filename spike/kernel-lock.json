@@ -1,0 +1,15 @@
+{
+  "nguon": "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json",
+  "kenh": "Stable",
+  "nenTang": "win64",
+  "phienBan": "158.0.8127.36",
+  "revision": "1727472",
+  "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/win64/chrome-win64.zip",
+  "sha256": "6a8ad290952cc612c7777ffb3eb62f345539a2a1a8d440cfac190c6d36b34d2c",
+  "doDai": 214927656,
+  "ghiLuc": "2026-11-19T03:06:51.867Z",
+  "ghiChu": "Ghim cho M2 (thử nghiệm). CfT không có chữ ký riêng; mã băm chỉ bảo đảm các lần tải sau giống lần đầu.",
+  "exeSha256": "f304cbc534586babe4e1e49817ab6d562f3ac9bf7d0d49f8ebb15295997f8fd6",
+  "treeSha256": "e8b3b32bda0022ad11d4de286a72ffd1c629b17348d8bb95bd4d22761245deed",
+  "soTepCay": 305
+}
