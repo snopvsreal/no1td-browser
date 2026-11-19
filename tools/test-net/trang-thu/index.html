@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>no1td — trang thử M2</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 16px; max-width: 900px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .phu { color: #777; margin: 0 0 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { border-bottom: 1px solid #8884; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { width: 180px; font-weight: 600; }
+  code { font-size: 13px; word-break: break-all; }
+  .loi { color: #c0392b; }
+  .tot { color: #1e8449; }
+</style>
+</head>
+<body>
+<h1>Trang thử ranh giới mạng (M2)</h1>
+<p class="phu">Trang này do máy đích phục vụ. Mỗi giây gửi một yêu cầu có mã riêng; máy đích ghi lại IP nào gửi tới.</p>
+<table>
+  <tr><th>Mã thử</th><td><code id="ma">…</code></td></tr>
+  <tr><th>Máy đích thấy IP</th><td id="ip">…</td></tr>
+  <tr><th>Yêu cầu mỗi giây</th><td id="dem">0 gửi · 0 lỗi</td></tr>
+  <tr><th>WebSocket</th><td id="ws">…</td></tr>
+  <tr><th>WebRTC: ứng viên ICE</th><td id="ice">…</td></tr>
+  <tr><th>DNS tên ngẫu nhiên</th><td id="dns">…</td></tr>
+  <tr><th>Múi giờ / ngôn ngữ</th><td id="vt">…</td></tr>
+</table>
+<script src="/trang-thu.js"></script>
+</body>
+</html>

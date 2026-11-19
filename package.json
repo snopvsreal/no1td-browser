@@ -9,7 +9,7 @@
     "start": "electron .",
     "start:fixture": "electron . --no1td-data-dir=./.no1td-data",
     "test": "npm run test:node && npm run test:electron && npm run test:manager",
-    "test:node": "node --test test/fixture-server.test.js test/process-probe.test.js test/profile-store.test.js test/profile-service.test.js",
+    "test:node": "node --test test/fixture-server.test.js test/process-probe.test.js test/profile-store.test.js test/profile-service.test.js test/test-net/cong-cu-do.test.js",
     "test:fixture": "node --test test/fixture-server.test.js",
     "test:store": "node --test test/profile-store.test.js",
     "test:electron": "node test/persistence.test.js",
@@ -17,7 +17,11 @@
     "test:show": "node test/persistence.test.js --show",
     "check:electron-sqlite": "node scripts/check-electron-sqlite.js",
     "test:manager": "node test/manager.test.js",
-    "test:service": "node --test test/profile-service.test.js"
+    "test:service": "node --test test/profile-service.test.js",
+    "test:net": "node --test test/test-net/cong-cu-do.test.js",
+    "spike:dich": "node tools/test-net/may-dich.js",
+    "spike:proxy": "node tools/test-net/proxy-thu.js",
+    "spike:bay": "node tools/test-net/bay-loopback.js"
   },
   "engines": {
     "node": ">=22.13.0"

@@ -1,5 +1,33 @@
 # Kết quả kiểm tra
 
+## Lượt 7 — 19/11/2026 (M2 bước B2a: bộ công cụ đo mạng `tools/test-net/`)
+
+Cùng máy Windows với lượt 5–6. Node thuần, không thêm gói.
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run test:node` | **Đạt 63/63** (thêm 23 cho công cụ đo: địa chỉ IPv6 mọi cách viết, nhật ký chỉ trong `.spike-data` kể cả qua junction, che mật khẩu theo giá trị, lỗi ghi tệp không làm sập, chứng thư X.509 tự ký, STUN/DNS/WebSocket, gói hỏng không làm sập máy đích, nghe hai ngăn xếp `::`, ba loại proxy với xác thực đúng/sai/thiếu, mở hỏng giữa chừng nhả hết cổng, bẫy loopback, NT12) |
+| `test:electron --require-process-check` / `test:manager` / `check:electron-sqlite` | **Đạt** 66/66, 36/36, đạt |
+| Trình duyệt thật (Chromium trong ứng dụng Claude), máy đích chạy trên chính máy này | Trang thử: yêu cầu mỗi giây 9/9 không lỗi; WebSocket kết nối; WebRTC lấy được ứng viên `srflx` từ STUN bẫy; máy đích ghi đủ TCP, HTTP, WS, STUN, ICE và đánh dấu đỏ "⚠ IP THẬT" đúng địa chỉ cấu hình |
+| Quan sát mạng nhà | Máy Windows có **IPv6 công khai** (địa chỉ không ghi ở đây) ⇒ ca IPv6 ở B4 là rủi ro thật, phải đo |
+
+Codex (B2a), 3 lượt:
+- **Lần 1** — 3 Nghiêm trọng: URL hỏng làm sập máy đích (đã xác nhận bằng thử thật: URL `http://[sai` tới được hàm xử lý và `new URL` ném lỗi);
+  chuẩn hóa IPv6 thiếu (`::ffff:c0a8:105`, dạng đầy đủ) làm sót cảnh báo IP thật; `crypto.getRandomValues` trên trang HTTP
+  (đánh giá **không có thật** — chỉ `crypto.subtle` đòi HTTPS — vẫn thêm đường lùi). 6 Quan trọng, 2 Nhỏ: mật khẩu có thể lọt
+  qua CONNECT, lỗi UDP bị nuốt, bẫy treo khi cổng UDP bị chiếm, chứng thư sai với IPv6 có IPv4 nhúng, kiểm thử thiếu ca, proxy
+  mặc định nghe `0.0.0.0`, SOCKS5 không kiểm phiên bản, chữ trang về DNS, mất zone. Tất cả đã sửa (riêng giới hạn "chỉ thấy cổng
+  đang nghe" là bản chất công cụ: ghi rõ ở README, bù bằng đối chứng và bản ghi gói tin B2b).
+- **Lần 2** — không Nghiêm trọng; 5 Quan trọng: junction trong `.spike-data` trỏ ra ngoài, lỗi ghi nhật ký làm sập, quy tắc
+  "nghe LAN phải có danh sách nguồn" chỉ ở dòng lệnh, mở hỏng giữa chừng để cổng treo, proxy mất zone — đã sửa, có kiểm thử.
+  Che bí mật theo giá trị không phải bảo đảm tuyệt đối — đã ghi rõ ở README.
+- Không chạy lần 3 vì lần 2 không còn lỗi nghiêm trọng.
+
+Chưa làm (B2b, cần chủ dự án): chạy máy đích trên Mac; đo độ phủ `pktmon` trên card Wi-Fi USB; đường đi DNS tới DNS bẫy (chờ
+quyết định); đối chứng bằng trình duyệt thật cần cầu proxy và cách khởi chạy Chromium (B3–B4).
+Giới hạn còn lại: kiểm tra nơi ghi nhật ký không chống được việc cố ý đổi liên kết giữa lúc kiểm và lúc mở; tạo symlink tệp
+trên Windows cần quyền nên ca đó có thể không chạy.
+
 ## Lượt 6 — 19/11/2026 (M2 bước B1: tệp cài và hướng dẫn máy Windows)
 
 Cùng máy với lượt 5 (Windows 10 LTSC 21H2, Dell G5 5590, i5-8300H, 8 GB RAM lắp đặt, Wi-Fi) · Node 24.22.1 · Electron 45.3.3.

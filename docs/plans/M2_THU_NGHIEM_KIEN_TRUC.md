@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (M2-0, M2-1, M2-4, M2-5 đồng ý; M2-2 chưa mua proxy; M2-3 xem mục 9). Đang làm trên nhánh `m2-thu-nghiem`. **B0 xong 19/11/2026** (lượt 5 `TEST-RESULTS.md`). **B1 xong 19/11/2026**: tệp cài + hướng dẫn, kiểm thử Windows đạt (lượt 6), chủ dự án đã xác nhận cấu hình 4.2 (N = 15). Tiếp theo: B2. |
+| **Trạng thái** | **ĐÃ DUYỆT 19/11/2026** (M2-0, M2-1, M2-4, M2-5 đồng ý; M2-2 chưa mua proxy; M2-3 xem mục 9). Đang làm trên nhánh `m2-thu-nghiem`. **B0 xong 19/11/2026** (lượt 5 `TEST-RESULTS.md`). **B1 xong 19/11/2026**: tệp cài + hướng dẫn, kiểm thử Windows đạt (lượt 6), chủ dự án đã xác nhận cấu hình 4.2 (N = 15). **B2a (bộ công cụ đo) xong 19/11/2026** (lượt 7). Tiếp theo: B2b — đo độ phủ ghi nhận trên máy thật, cần chủ dự án. |
 | **Phiên bản** | v2.0 — 18/11/2026. Codex kiểm 10 lần (v1.0 → v1.9); lần 10 không còn vấn đề nghiêm trọng — xem Phụ lục E. |
 | **Căn cứ** | Kế hoạch tổng thể v1.4: Phần 5.3, 8, 9.5, 10, 11 (M2), 17. Đã duyệt: D1 (M2 là thử nghiệm có quyền dừng), D2 (ưu tiên Windows). |
 | **Thời lượng** | 3–4 tuần làm việc; +1–2 tuần nếu phải thử tường lửa mức hệ điều hành. Chủ dự án thao tác trên máy Windows khoảng 4–6 buổi (mỗi buổi ≤ 1 giờ). |
@@ -160,7 +160,7 @@ Nhánh `m2-thu-nghiem`. **Mỗi bước xong: tự kiểm → Codex kiểm (ch�
   `.spike-secrets/` (bị `.gitignore` chặn, quyền đọc chỉ tài khoản của bạn); công cụ không đưa mật khẩu vào dòng lệnh, URL,
   nhật ký, ảnh chụp, báo cáo, hay nội dung gửi Codex. Lưu ý: proxy HTTP thường gửi mật khẩu dạng đọc được — bản ghi gói tin
   chặng cầu → proxy thật **không chia sẻ**; báo cáo chỉ chứa bản đã lọc. Trước khi chia sẻ báo cáo, quét tìm giá trị đánh dấu.
-- **Quyền quản trị:** chỉ dùng cho bật/tắt ghi nhận kết nối và (nếu cần) tường lửa thử. Công cụ **lưu thiết lập gốc trước, khôi phục sau**, và có lệnh kiểm tra đã khôi phục. Bạn tự nhập mật khẩu quản trị; Claude không nhập thay.
+- **Quyền quản trị:** chỉ dùng cho bật/tắt ghi nhận kết nối, (nếu cần) tường lửa thử, và **đổi tạm DNS của card mạng máy thử sang DNS bẫy trên máy đích trong buổi đo** (quyết định M2-6). Công cụ **lưu thiết lập gốc trước, khôi phục sau**, và có lệnh kiểm tra đã khôi phục. Bạn tự nhập mật khẩu quản trị; Claude không nhập thay.
 - **Mã thử không lọt vào sản phẩm:** `spike/` và thư viện thử (`puppeteer-core`, `playwright-core`) chỉ là phụ thuộc phát triển;
   có kiểm tra tự động `src/` không tham chiếu `spike/` hay hai thư viện này. Kiểm danh sách tệp đóng gói thuộc M3.
 - **Đẩy mã:** nhánh `m2-thu-nghiem` được đẩy lên GitHub để máy Windows lấy mã — **chủ dự án duyệt việc này cùng kế hoạch** (M2-5). Không hợp nhất vào `main` trước nghiệm thu.
@@ -223,6 +223,12 @@ chứng minh với proxy thử cục bộ (ghi rõ trong báo cáo). Apple Devel
 | M2-5 | Cho đẩy nhánh `m2-thu-nghiem` lên GitHub trong lúc làm (để máy Windows lấy mã)? | Đồng ý | ✅ Đồng ý (không hợp nhất vào `main` trước nghiệm thu) |
 
 Cũng ngày 19/11/2026: chủ dự án quyết **giữ mã M0–M1 cũ** (không làm lại); B0 cho Codex kiểm bù và sửa lỗi có thật.
+
+**M2-6 (19/11/2026, phát sinh ở B2):** kế hoạch đòi "DNS bẫy trên máy đích" (Phụ lục B.4) nhưng không nêu cách đưa truy vấn
+DNS của máy thử tới đó (mặc định Windows hỏi router). Chủ dự án chọn **đổi DNS tạm thời**: chỉ trong buổi đo, tệp lệnh lưu cấu
+hình DNS hiện tại của card mạng máy thử, đặt DNS sang máy đích, đo xong khôi phục và kiểm lại đã khôi phục (mục 6.1); chủ dự án
+tự chấp nhận UAC. Trong lúc đó máy thử không duyệt web bình thường được. Phương án loại: chỉ dựa bản ghi gói tin (lệch B.4,
+bằng chứng một nguồn); đổi DNS trên router (ảnh hưởng mọi thiết bị trong nhà).
 
 ---
 
