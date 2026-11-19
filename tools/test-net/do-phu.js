@@ -247,7 +247,7 @@ async function chayDongLenh() {
     goi = p.goi;
     khongDoc = p.khongDocDuoc;
     tongGoi = p.tongGoi;
-    console.log(`Gói tin: ${p.tongGoi} gói (${p.goi.length} gói IP), ${p.khongDocDuoc} gói không đọc được, ${p.tongKhoi} khối.`);
+    console.log(`Gói tin: ${p.tongGoi} gói (${p.goi.length} gói IP), ${p.khongDocDuoc} gói không đọc được, ${p.tongKhoi} khối${p.kieuKhung.length ? `, kiểu khung: ${p.kieuKhung.join('/')}` : ''}.`);
   }
   const kq = phanTich({
     keKhai,

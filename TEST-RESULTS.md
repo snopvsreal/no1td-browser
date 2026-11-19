@@ -1,5 +1,39 @@
 # Kết quả kiểm tra
 
+## Lượt 10 — 19/11/2026 (M2 bước B2b: buổi đo độ phủ ghi nhận trên Windows — ĐẠT)
+
+Máy thử Windows (card Wi-Fi USB Ugreen WIFI6, mạng 5 GHz) ↔ máy đích trên Mac (cài lại, Node 24.22.1, cùng mạng Wi-Fi).
+Script `tools/test-net/windows/buoi-do-b2b.ps1`, chạy bằng quyền quản trị (chủ dự án bấm UAC). Cả hai lần đều tự khôi phục
+DNS, kiểm toán WFP (gốc = 0), pktmon và đọc lại xác nhận; tệp trạng thái đã được xóa (chỉ xóa khi khôi phục đã xác nhận).
+
+**Lần 1 — CHƯA CHỨNG MINH**, lộ hai lỗi đúng loại mà B2b cần tìm:
+1. **Bộ đọc gói tin hỏng trên card này:** pktmon ghi khung 802.11 (Frame Control 08 01 + LLC/SNAP) nhưng gắn nhãn Ethernet
+   ⇒ 4.435 gói bị coi là "không phải IP", nguồn gói tin thiếu ở mọi mục. Kết luận lúc đó đúng là "chưa chứng minh" (không đạt giả).
+   Sửa `tools/test-net/lib/pcapng.js`: chọn kiểu khung THẬT cho cả giao diện bằng phiếu đọc trọn vẹn (IP + cổng TCP/UDP), cả
+   hai kiểu có phiếu ⇒ ném lỗi, không phiếu ⇒ mọi gói "không đọc được"; gói đọc được cả hai cách ⇒ bỏ; khung 802.11 mã hóa /
+   phân mảnh / A-MSDU / LLC lạ / thiếu tiêu đề ⇒ đếm "không đọc được"; tháo VLAN sau SNAP; đối chiếu EtherType với phiên bản IP,
+   kiểm IHL, độ dài IP/UDP, data offset TCP; DNS chỉ đọc trong phạm vi UDP. Kiểm thử mới trong `test/test-net/do-phu.test.js`.
+   Codex kiểm 4 lần; lần 4 còn một nhận xét được giữ có chủ ý (gói mơ hồ bị bỏ kể cả khi cách kia chỉ ra mảnh IP không cổng —
+   thiếu gói chỉ dẫn tới "chưa chứng minh", không tới đạt giả). Phân tích lại dữ liệu lần 1: 4.431/4.435 gói IP, 0 không đọc được.
+2. **IPv6 giữa hai máy Wi-Fi không thông:** router chặn dò tìm hàng xóm IPv6 (multicast) giữa các máy Wi-Fi, cả hai chiều;
+   tường lửa Mac tắt, máy đích nghe cả IPv6. Gói IPv6 gửi thẳng thì đi được.
+
+**Lần 2 — ĐẠT (18/18 mục)**, với bản ghi hàng xóm IPv6 tĩnh thêm tay trên cả hai máy (Windows: `netsh … add neighbors …
+store=active`, tự gỡ ngay sau buổi đo và kiểm lại là đã gỡ; Mac: `ndp -s`, chủ dự án tự nhập mật khẩu):
+
+| Loại | IPv4 | IPv6 |
+|---|---|---|
+| tcp-http, tcp-https, websocket, stun, udp-443, dns-truc-tiep | ĐẠT (máy đích + gói tin + WFP) | ĐẠT (máy đích + gói tin + WFP) |
+| dns-he-thong (A, AAAA) | ĐẠT | ĐẠT |
+| loopback TCP/UDP (127.0.0.1, ::1) | ĐẠT (bẫy + WFP; pktmon `--comp nics` không thấy loopback, theo B.4 không bắt buộc) | ĐẠT |
+
+Gói pcapng không đọc được: 0. Báo cáo đầy đủ (có IP) chỉ trong `.spike-data/b2b-20261119-143816/` (không lên git).
+`npm test` đạt (node 101/101, electron 66/66, manager 36/36); một phép thử cũ `process-probe` (M1, không liên quan) thỉnh thoảng
+trượt khi máy bận, chạy riêng 3 lần đều đạt.
+
+**Hệ quả cho B4+:** mọi phép đo IPv6 giữa hai máy Wi-Fi trong mạng này cần bản ghi hàng xóm tĩnh hai phía. Chưa đưa vào script
+(cần duyệt riêng): nếu duyệt, script sẽ ghi trạng thái, thêm bản ghi phía Windows và gỡ + kiểm lại khi khôi phục như DNS.
+
 ## Lượt 9 — 19/11/2026 (M2 bước B3: CDP qua pipe, CfT ghim, trợ giúp Job Object, khóa hồ sơ, vòng đời, NT3, NT11)
 
 Cùng máy Windows. Mã thử nghiệm trong `spike/` (không vào sản phẩm). CfT **158.0.8127.36** ghim trong `spike/kernel-lock.json`

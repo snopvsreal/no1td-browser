@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { docPcapng, LINK } = require('../../tools/test-net/lib/pcapng');
+const { docPcapng, docGoi, LINK } = require('../../tools/test-net/lib/pcapng');
 const { ipv6SangByte } = require('../../tools/test-net/lib/dia-chi');
 const g = require('../../tools/test-net/lib/giao-thuc');
 const { taoNhatKy } = require('../../tools/test-net/lib/nhat-ky');
@@ -83,9 +83,13 @@ test('pcapng: đọc Ethernet (kể cả VLAN), IP thô IPv6, cả hai thứ t�
   assert.throws(() => docPcapng(Buffer.concat([shb(true), Buffer.from([1, 0, 0, 0, 0xff, 0xff, 0, 0])])), /hỏng/);
   // gói UDP bị cắt (thiếu nửa tiêu đề UDP) => không đọc được; tổng gói đếm cả gói không phải IP
   const cat = ipv4('1.1.1.1', '2.2.2.2', 17, Buffer.from([0, 1, 0, 2]));
-  const r2 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, eth(cat)),
-    epb(true, 0, 1, Buffer.concat([Buffer.alloc(12), Buffer.from([0x08, 0x06]), Buffer.alloc(28)]))])); // ARP
-  assert.deepEqual([r2.khongDocDuoc, r2.tongGoi, r2.goi.length], [1, 2, 0]);
+  const arp = Buffer.concat([Buffer.alloc(12), Buffer.from([0x08, 0x06]), Buffer.alloc(28)]);
+  const tot = eth(ipv4('1.1.1.1', '2.2.2.2', 17, udp(1, 2, Buffer.alloc(4))));
+  const r2 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, tot), epb(true, 0, 1, eth(cat)), epb(true, 0, 1, arp)]));
+  assert.deepEqual([r2.khongDocDuoc, r2.tongGoi, r2.goi.length], [1, 3, 1], 'ARP: không phải IP, không bị đếm lỗi');
+  // Giao diện không có gói nào đọc ra IP => không rõ kiểu khung => mọi gói bị đếm là không đọc được
+  const r2b = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, arp)]));
+  assert.deepEqual([r2b.kieuKhung, r2b.khongDocDuoc, r2b.goi.length], [['khong-ro'], 1, 0]);
   // EPB có độ dài ghi < độ dài gốc (gói bị cắt dù đủ tiêu đề) => không đọc được
   const day = epb(true, 0, 1, eth(ipv4('1.1.1.1', '2.2.2.2', 17, udp(1, 2, Buffer.alloc(16)))));
   day.writeUInt32LE(day.readUInt32LE(24) + 100, 24); // độ dài gốc lớn hơn độ dài ghi
@@ -99,6 +103,96 @@ test('pcapng: đọc Ethernet (kể cả VLAN), IP thô IPv6, cả hai thứ t�
   const kTran = epb(true, 0, 1, eth(ipv4('1.1.1.1', '2.2.2.2', 17, udp(1, 2, Buffer.alloc(4)))));
   kTran.writeUInt32LE(5000, 20);
   assert.throws(() => docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), kTran])), /vượt khối/);
+});
+
+// Khung dữ liệu 802.11 + LLC/SNAP (dạng pktmon ghi trên card Wi-Fi). Tham số điều khiển từng bit Frame Control / QoS / Sequence.
+const wifiKhung = (ip, { v6 = false, qos = false, htc = false, wds = false, baoVe = false, fc0 = null, snap = true,
+  manhTiep = false, soManh = 0, amsdu = false, vlan = false, et = null } = {}) => {
+  const f0 = fc0 ?? (qos ? 0x88 : 0x08);
+  const f1 = 0x01 | (wds ? 0x02 : 0) | (manhTiep ? 0x04 : 0) | (baoVe ? 0x40 : 0) | (htc ? 0x80 : 0);
+  const h = Buffer.alloc(24 + (wds ? 6 : 0) + (qos ? 2 : 0) + (qos && htc ? 4 : 0), 0x11);
+  h[0] = f0; h[1] = f1;
+  h.writeUInt16LE(0x1230 | soManh, 22); // Sequence Control: số thứ tự 0x123, số mảnh
+  if (qos) h[24 + (wds ? 6 : 0)] = amsdu ? 0x80 : 0x00;
+  const loai = et ?? (v6 ? 0x86dd : 0x0800);
+  const tang = vlan ? Buffer.from([0x81, 0x00, 0x00, 0x05, loai >> 8, loai & 0xff]) : Buffer.from([loai >> 8, loai & 0xff]);
+  const llc = Buffer.concat([snap ? Buffer.from([0xaa, 0xaa, 0x03, 0, 0, 0]) : Buffer.from([0x42, 0x42, 0x03, 0, 0, 0]), tang]);
+  return Buffer.concat([h, llc, ip]);
+};
+
+test('pcapng: giao diện nhãn Ethernet chứa khung 802.11 (pktmon trên card Wi-Fi), nhãn 802.11 thật, các khung không đọc an toàn', () => {
+  const v4 = ipv4('192.168.50.13', '192.168.50.20', 6, tcpSyn(50010, 8080));
+  const v6 = ipv6('2001:db8::13', '2001:db8::20', 17, udp(50011, 53, g.cauHoiDns('wifi.thu.no1td')));
+  const ihlSai = Buffer.from(v4); ihlSai[0] = 0x44; // IHL 16 byte < 20
+  const dodaiSai = Buffer.from(v4); dodaiSai.writeUInt16BE(500, 2); // độ dài khai báo vượt dữ liệu
+  const goiHopLe = [wifiKhung(v4), wifiKhung(v6, { v6: true, qos: true }), wifiKhung(v4, { qos: true, htc: true, wds: true }),
+    wifiKhung(v4, { vlan: true })];
+  const goiHong = [
+    wifiKhung(v4, { baoVe: true }), // mã hóa
+    wifiKhung(v4, { snap: false }), // LLC lạ
+    wifiKhung(v4, { manhTiep: true }), // More Fragments
+    wifiKhung(v4, { soManh: 1 }), // mảnh thứ 2
+    wifiKhung(v4, { qos: true, amsdu: true }), // A-MSDU
+    Buffer.from([0x08, 0x01]), // quá ngắn
+    Buffer.from([0xc8, 0x01, ...Buffer.alloc(22)]), // QoS Null 24 byte: thiếu 2 byte QoS
+    Buffer.from([0x48, 0x03, ...Buffer.alloc(22)]), // Null 4 địa chỉ: thiếu địa chỉ thứ 4
+    wifiKhung(v4, { et: 0x86dd }), // loại IPv6 nhưng gói là IPv4
+    wifiKhung(ihlSai), wifiKhung(dodaiSai),
+  ];
+  const khongIp = [wifiKhung(Buffer.alloc(0), { fc0: 0x48 }), wifiKhung(Buffer.alloc(28), { et: 0x0806 })]; // Null data, ARP
+  const r = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), idb(true, LINK.IEEE80211),
+    ...goiHopLe.map((x) => epb(true, 0, 1, x)), ...goiHong.map((x) => epb(true, 0, 1, x)), ...khongIp.map((x) => epb(true, 0, 1, x)),
+    epb(true, 1, 1, wifiKhung(v4)), // nhãn 802.11 thật
+  ]));
+  assert.deepEqual(r.kieuKhung, ['wifi']);
+  assert.equal(r.tongGoi, goiHopLe.length + goiHong.length + khongIp.length + 1);
+  assert.deepEqual(r.goi.map((p) => [p.ho, p.giaoThuc, p.congNguon, p.congDich]),
+    [[4, 'tcp', 50010, 8080], [6, 'udp', 50011, 53], [4, 'tcp', 50010, 8080], [4, 'tcp', 50010, 8080], [4, 'tcp', 50010, 8080]]);
+  assert.equal(r.goi[0].syn, true);
+  assert.equal(r.goi[1].tenDns, 'wifi.thu.no1td');
+  assert.equal(r.khongDocDuoc, goiHong.length, 'mọi khung không đọc an toàn đều bị đếm, không coi là "không phải IP"');
+  // Một giao diện lẫn lộn khung Ethernet và 802.11 => không đoán, ném lỗi (bản ghi không đáng tin).
+  const ethV4 = eth(v4);
+  assert.throws(() => docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET),
+    epb(true, 0, 1, ethV4), epb(true, 0, 1, wifiKhung(v4))])), /lẫn lộn/);
+  // Giao diện Ethernet thật: đọc theo Ethernet cho MỌI gói, kể cả gói có byte đầu trông như khung dữ liệu 802.11.
+  const giongWifi = Buffer.from(eth(v4)); giongWifi[0] = 0x08; giongWifi[1] = 0x41;
+  const r3 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), ...Array.from({ length: 10 }, () => epb(true, 0, 1, ethV4)),
+    epb(true, 0, 1, giongWifi)]));
+  assert.deepEqual([r3.kieuKhung, r3.khongDocDuoc, r3.goi.length, r3.goi[10].congDich], [['ethernet'], 0, 11, 8080]);
+  // Gói đọc TRỌN VẸN được theo cả Ethernet lẫn 802.11 => mơ hồ => luôn không đọc được, và không bỏ phiếu chọn kiểu khung.
+  const moHo = Buffer.alloc(72);
+  moHo[0] = 0x08; moHo[1] = 0x01; // 802.11: khung dữ liệu, ToDS
+  moHo.writeUInt16BE(0x0800, 12); // Ethernet: EtherType IPv4 (nằm trong địa chỉ 2 của 802.11)
+  moHo[14] = 0x45; moHo.writeUInt16BE(40, 16); // IPv4 theo Ethernet: IHL 20, tổng 40 (byte 14..53)
+  moHo[22] = 0x40; moHo[23] = 6; // TTL 0x40 (=> số mảnh 802.11 = 0), giao thức TCP
+  Buffer.from([0xaa, 0xaa, 0x03, 0, 0, 0, 0x08, 0x00]).copy(moHo, 24); // SNAP 802.11 = checksum + IP nguồn + IP đích (Ethernet)
+  moHo[32] = 0x45; moHo.writeUInt16BE(40, 34); // IPv4 theo 802.11 (byte 32..71); byte 34..35 cũng là cổng nguồn TCP (Ethernet)
+  moHo[41] = 6; // giao thức TCP của IP 802.11 (= byte 7 số thứ tự TCP theo Ethernet)
+  moHo[46] = 0x50; // byte 14 của IP 802.11 (IP nguồn) = data offset TCP theo Ethernet
+  moHo[64] = 0x50; // data offset TCP theo 802.11
+  assert.ok(docGoi(moHo, LINK.ETHERNET, 'ethernet', false)?.congNguon !== undefined, 'tự kiểm: đọc được theo Ethernet');
+  assert.ok(docGoi(moHo, LINK.ETHERNET, 'wifi', false)?.congNguon !== undefined, 'tự kiểm: đọc được theo 802.11');
+  assert.equal(docGoi(moHo, LINK.ETHERNET, 'ethernet'), null);
+  assert.equal(docGoi(moHo, LINK.ETHERNET, 'wifi'), null);
+  const r4 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, wifiKhung(v4)), epb(true, 0, 1, moHo)]));
+  assert.deepEqual([r4.kieuKhung, r4.goi.length, r4.khongDocDuoc], [['wifi'], 1, 1]);
+  // Mảnh IPv4 sau (không có cổng) đọc được theo Ethernet KHÔNG bỏ phiếu: giao diện vẫn là 802.11, không báo lẫn lộn
+  const manhSau = ipv4('1.1.1.1', '2.2.2.2', 17, Buffer.alloc(16)); manhSau.writeUInt16BE(0x0010, 6);
+  const r4b = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, wifiKhung(v4)), epb(true, 0, 1, eth(manhSau))]));
+  assert.deepEqual(r4b.kieuKhung, ['wifi']);
+  // Không gói nào đọc ra IP theo cách nào => không có bằng chứng
+  const r5 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, wifiKhung(v4, { baoVe: true }))]));
+  assert.deepEqual([r5.goi.length, r5.khongDocDuoc], [0, 1]);
+  // UDP: độ dài khai báo < 8 hoặc vượt gói IP => không đọc được; DNS chỉ đọc trong phạm vi độ dài UDP
+  const udpSai = (dl) => { const x = udp(1, 53, g.cauHoiDns('a.thu.no1td')); x.writeUInt16BE(dl, 4); return eth(ipv4('1.1.1.1', '2.2.2.2', 17, x)); };
+  const r6 = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, ethV4), epb(true, 0, 1, udpSai(7)), epb(true, 0, 1, udpSai(500)), epb(true, 0, 1, udpSai(8))]));
+  assert.deepEqual([r6.khongDocDuoc, r6.goi.length, r6.goi[1].tenDns], [2, 2, undefined], 'UDP dài 8: không có tải => không có tên DNS');
+  // IP thô nhãn IPv4 (228) mà gói là IPv6 => không đọc được
+  assert.equal(docPcapng(Buffer.concat([shb(true), idb(true, LINK.IPV4), epb(true, 0, 1, v6)])).khongDocDuoc, 1);
+  // Ethernet: loại IPv4 mà gói là IPv6 => không đọc được
+  const sai = Buffer.concat([Buffer.alloc(12), Buffer.from([0x08, 0x00]), ipv6('2001:db8::1', '2001:db8::2', 17, udp(1, 2, Buffer.alloc(4)))]);
+  assert.equal(docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET), epb(true, 0, 1, ethV4), epb(true, 0, 1, sai)])).khongDocDuoc, 1);
 });
 
 // ---------------------------------------------------------------- đầu-cuối: đối chứng -> nguồn -> phân tích
