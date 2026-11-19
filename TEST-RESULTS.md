@@ -1,5 +1,35 @@
 # Kết quả kiểm tra
 
+## Lượt 8 — 19/11/2026 (M2 bước B2b: chuẩn bị buổi đo độ phủ — CHƯA chạy buổi đo)
+
+Cùng máy Windows. Thêm: `doi-chung.js` (lưu lượng đối chứng), `lib/pcapng.js`, `do-phu.js` (phân tích theo bảng B.4),
+`windows/buoi-do-b2b.ps1` (buổi đo quản trị, đổi tạm DNS theo M2-6), endpoint tải nhật ký có giới hạn trên máy đích,
+runbook mục 4 (các bước cho chủ dự án + khôi phục tay).
+
+| Hạng mục | Kết quả |
+|---|---|
+| `npm run test:node` | **Đạt 67/67** (thêm 4 nhóm kiểm thử B2b: pcapng hai thứ tự byte/VLAN/IPv6 mảnh/gói cắt/khối hỏng; đối chứng đầu-cuối IPv4+IPv6+DNS hệ thống+loopback ⇒ ĐẠT khi đủ tín hiệu; **hơn 25 ca "không được đạt giả"**: thiếu gói/WFP/máy đích/bẫy, lệch thời gian, sai IP nguồn, sai ứng dụng WFP, thiếu mã thử, sai cổng dịch vụ, sai loại truy vấn A/AAAA, DNS đi router, thiếu IPv6, loại lạ, mục sai đặc tính, gói không đọc được > 1%; bản ẩn IP; endpoint nhật ký) |
+| `test:electron --require-process-check` / `test:manager` / `check:electron-sqlite` | **Đạt** 66/66, 36/36, đạt |
+| `buoi-do-b2b.ps1 -ChiKiemTra` với máy đích chạy thử tại chỗ | SẴN SÀNG phần không cần quyền quản trị; không tạo tệp trạng thái; thiếu `-IpMayDichV6` trên máy có IPv6 ⇒ CHƯA SẴN SÀNG; `-CongDns` ≠ 53 ⇒ từ chối |
+| Chạy thật / `-KhoiPhuc` không có quyền quản trị | Từ chối ngay, không đổi gì |
+| Buổi đo thật (quyền quản trị, Mac làm máy đích) | **CHƯA CHẠY** — cần chủ dự án (runbook mục 4) |
+
+Codex (B2b): 7 lượt. Lượt 1: 5 Nghiêm trọng (khôi phục dừng khi tệp trạng thái hỏng; báo khôi phục khi chưa xác nhận; khôi phục
+DNS sai card; ghép nhầm tín hiệu; ĐẠT khi thiếu loại/IPv6) + 9 Quan trọng — đã sửa (tệp trạng thái ghi nguyên tử + bản sao, cờ
+từng bước ghi TRƯỚC khi đổi; kiểm toán chỉ đặt lại đúng một mục; DNS theo GUID, so cả máy chủ đang dùng; khung thời gian, IP nguồn,
+cổng dịch vụ, mã thử, ứng dụng WFP; đủ loại cho IPv4+IPv6). Lượt 2–6: các điểm hẹp dần — xác nhận pktmon dừng phải có bằng chứng
+(không biết = lỗi), quyền sở hữu phiên pktmon (start thành công = của mình; đã ra lệnh dừng / dùng bản sao thì chỉ tin bằng chứng
+tệp ghi), kiểm đủ trường trạng thái, gói bị cắt, loại truy vấn A/AAAA, cổng DNS 53, **lỗi PowerShell trả mảng rỗng thành $null làm
+mọi lần khôi phục báo lỗi (đã kiểm thực tế và sửa bằng `,@()`)**. Lượt 7: xác nhận các sửa; phát hiện một hồi quy do chính lượt
+sửa trước (máy mà `pktmon status` không nêu tệp ghi thì không bao giờ dừng phiên của mình) — đã sửa (bằng chứng status chỉ dùng
+khi đã hiệu chỉnh). Dừng vòng Codex ở đây.
+
+Rủi ro còn lại đã chấp nhận: (1) trên máy mà `pktmon status` không nêu tệp ghi, nếu trong ~1 phút buổi đo có người khác **dừng
+phiên ghi của buổi đo rồi bật phiên mới**, khôi phục có thể dừng phiên mới đó; (2) cách nhận diện phiên pktmon (tên ETW `PktMon`,
+đường dẫn tệp trong `pktmon status`) và việc `auditpol /backup` có dòng cho mục đang tắt **chưa kiểm được trên máy thật** (cần quyền
+quản trị) — nếu sai, buổi đo tự dừng TRƯỚC khi đổi gì (kiểm toán) hoặc trước khi phát lưu lượng (pktmon) và báo rõ;
+(3) định dạng pcapng thật của `pktmon etl2pcap` chưa thấy — kiểm thử dùng tệp dựng theo đặc tả.
+
 ## Lượt 7 — 19/11/2026 (M2 bước B2a: bộ công cụ đo mạng `tools/test-net/`)
 
 Cùng máy Windows với lượt 5–6. Node thuần, không thêm gói.

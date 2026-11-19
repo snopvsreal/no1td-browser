@@ -101,7 +101,60 @@ Kế hoạch M2 yêu cầu bạn **xác nhận cấu hình máy Windows** trư�
 
 ---
 
-## 4. Sự cố thường gặp
+## 4. Buổi đo B2b: kiểm công cụ đo bắt được mọi loại lưu lượng (~20 phút)
+
+Mục đích: trước khi đo trình duyệt (B3+), chứng minh **chính công cụ đo** thấy được từng loại lưu lượng trên đúng máy và đúng
+card Wi-Fi này. Máy Windows cố ý gửi thẳng (không bảo vệ) từng loại tới Mac; mỗi loại phải được **mọi** nguồn ghi nhận bắt buộc
+thấy. Thiếu một nguồn ⇒ công cụ đo hỏng cho loại đó ⇒ phải sửa trước khi đo thật.
+
+**Trong ~1 phút của buổi đo, máy Windows tạm đổi 3 thiết lập** (quyết định M2-6), rồi tự đổi lại và kiểm lại:
+DNS của card Wi-Fi trỏ sang Mac · bật ghi sự kiện kết nối 5156/5157 · `pktmon` ghi gói tin. Lúc đó máy Windows không duyệt web được.
+
+### 4.1. Lấy địa chỉ hai máy
+- **Mac:** System Settings → Wi-Fi → Details… (cạnh mạng đang dùng) → TCP/IP: ghi **IP Address** (IPv4, dạng `192.168.x.x`) và
+  địa chỉ **IPv6** đầu tiên trong mục IPv6. Mạng nhà này có IPv6 nên **bắt buộc** có cả hai (kế hoạch B.4 đo cả IPv6).
+- **Windows:** chạy bước kiểm tra (không cần quyền quản trị, không đổi gì) với địa chỉ Mac; dòng "Địa chỉ máy này" in IPv4 và
+  IPv6 của Windows để dùng ở bước 4.2 (lúc này dòng "Không tới được máy đích" là bình thường vì Mac chưa chạy):
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File tools\test-net\windows\buoi-do-b2b.ps1 -ChiKiemTra -IpMayDich <IPv4 Mac> -IpMayDichV6 <IPv6 Mac>
+  ```
+  Nếu Claude chạy trên máy này, nói "lấy địa chỉ cho buổi đo B2b" — không cần gõ địa chỉ vào khung chat.
+
+### 4.2. Trên Mac (Terminal, trong thư mục dự án)
+Lấy bản mới nhất (Claude đã đẩy nhánh lên GitHub trước buổi đo): `git switch m2-thu-nghiem && git pull`. Rồi:
+```bash
+npm run spike:dich -- --ip-may-thu=<IPv4 Windows>,<IPv6 Windows> --ip-tra-loi=<IPv4 Mac> --ip-tra-loi-v6=<IPv6 Mac> --vung-dns=thu.no1td --cho-tai-nhat-ky-tu=<IPv4 Windows>
+```
+(Windows có nhiều IPv6 thì liệt kê hết sau `--ip-may-thu=`, cách nhau dấu phẩy.)
+macOS hỏi "cho phép node nhận kết nối đến" → **Cho phép**. Để cửa sổ này chạy suốt buổi đo; mỗi kết nối hiện một dòng.
+
+### 4.3. Trên Windows
+1. Chạy lại bước kiểm tra ở 4.1. Phải ra `KẾT QUẢ: SẴN SÀNG`. Nếu có `[LỖI]`, sửa theo chữ in ra (thường là: Mac chưa chạy máy
+   đích, hoặc tường lửa Mac chặn).
+2. Mở **PowerShell bằng "Run as administrator"** (bấm chuột phải biểu tượng PowerShell), `cd` tới thư mục dự án, chạy:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\test-net\windows\buoi-do-b2b.ps1 -IpMayDich <IPv4 Mac> -IpMayDichV6 <IPv6 Mac>
+   ```
+   Windows hiện hộp UAC → **bạn tự xem và bấm Yes**. Không đóng cửa sổ trong lúc chạy (~1 phút).
+3. Cuối cùng phải thấy `Mọi thiết lập đã về như trước buổi đo.` và một bảng độ phủ (đã ẩn địa chỉ IP). Báo Claude kết quả.
+
+**Nếu cửa sổ bị đóng / máy tắt giữa chừng:** mở lại PowerShell "Run as administrator", `cd` tới thư mục dự án, chạy
+`powershell -ExecutionPolicy Bypass -File tools\test-net\windows\buoi-do-b2b.ps1 -KhoiPhuc`. Phải thấy `Mọi thiết lập đã về như trước buổi đo.`
+
+### 4.4. Khôi phục tay (chỉ khi `-KhoiPhuc` vẫn báo lỗi)
+Cấu hình gốc ghi trong `.spike-data\b2b-dang-chay.json` (mục `dnsGoc`, `kiemToanGoc`). Gửi Claude dòng `[LỖI]`; Claude đọc tệp đó
+trên máy và chỉ đúng bước. Ba việc có thể cần làm:
+- **DNS:** chỉ chọn "Automatic" nếu trước buổi đo nó là Automatic. Máy Windows này (kiểm 19/11/2026): **cả IPv4 và IPv6 đều tự
+  động** ⇒ Settings → Network & Internet → Wi-Fi → (mạng đang dùng) → Properties → IP settings → Edit → **Automatic (DHCP)**.
+  Nếu `dnsGoc` có giá trị đặt tay (`tinh` khác rỗng), nhập lại đúng các địa chỉ đó thay vì chọn Automatic.
+- **Kiểm toán 5156/5157:** PowerShell quản trị: `auditpol /set /subcategory:"{0CCE9226-69AE-11D9-BED3-505054503030}" /success:disable /failure:disable`
+  — chỉ đúng khi `kiemToanGoc` = 0 (mặc định của Windows; giá trị thật của máy này chỉ biết khi buổi đo chạy bằng quyền quản trị
+  và ghi vào tệp). Giá trị 1/2/3 thì bật lại tương ứng success / failure / cả hai.
+- **pktmon:** PowerShell quản trị: `pktmon stop` rồi `pktmon unload`.
+
+---
+
+## 5. Sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|

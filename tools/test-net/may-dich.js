@@ -86,12 +86,14 @@ function taoMayDich({
   vungDns = null, // ghi chú cho trang thử: tên miền thuộc vùng này hỏi về DNS bẫy
   nhatKy,
   chungThu = null,
+  choTaiNhatKyTu = [], // IP được tải nhật ký qua GET /nhat-ky.jsonl (máy thử, để công cụ phân tích tự lấy); rỗng = tắt
 } = {}) {
   if (!nhatKy) throw new Error('may-dich: thiếu nhatKy');
   const ct = chungThu || taoChungThu({ cn: 'no1td-may-dich', tenMien: ['localhost', ...(vungDns ? [`*.${vungDns}`] : [])],
     ip: ['127.0.0.1', '::1', ...[ipTraLoi.v4, ipTraLoi.v6].filter(Boolean)] });
   const ketNoi = new Set();
   const diaChiDns = { ipv4: ipTraLoi.v4 || null, ipv6: ipTraLoi.v6 || null };
+  const choTaiNhatKy = new Set(choTaiNhatKyTu.map(chuanHoaDiaChi));
   const udp = [];
   let mayHttp = null;
   let mayHttps = null;
@@ -112,7 +114,7 @@ function taoMayDich({
     let u = null;
     try { u = new URL(req.url, 'http://x'); } catch { /* URL hỏng: vẫn ghi yêu cầu, trả 400 */ }
     const ma = layMaThu(req.url);
-    nhatKy.ghi('http', { ip, cong: req.socket.remotePort, dich, phuongThuc: req.method, duongDan: u ? u.pathname : null,
+    nhatKy.ghi('http', { ip, cong: req.socket.remotePort, congDich: req.socket.localPort, dich, phuongThuc: req.method, duongDan: u ? u.pathname : null,
       urlHong: !u, ma, host: req.headers.host || null, ua: req.headers['user-agent'] || null });
     const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...KHONG_LUU_DEM }); res.end(JSON.stringify(obj)); };
     if (!u) return json(400, { ok: false });
@@ -129,6 +131,17 @@ function taoMayDich({
         return json(200, { congStun: congThat.stun, congHttp: congThat.http, vungDns });
       }
       if (u.pathname.startsWith('/t/') || u.pathname === '/ip') return json(200, { ok: true, ma, ipThay: chuanHoaDiaChi(ip) });
+      if (req.method === 'GET' && u.pathname === '/nhat-ky.jsonl') {
+        // Nhật ký có IP thật: chỉ trả cho đúng IP được cho phép; mặc định tắt (404 như đường dẫn không tồn tại).
+        if (!choTaiNhatKy.has(chuanHoaDiaChi(ip))) return json(404, { ok: false });
+        // Chỉ trả sự kiện từ thời điểm ?tu=<ISO> (bắt buộc): bên tải chỉ nhận đúng khoảng buổi đo, không phải cả nhật ký.
+        const tu = Date.parse(u.searchParams.get('tu') || '');
+        if (!Number.isFinite(tu)) return json(400, { ok: false, loi: 'cần ?tu=<thời điểm ISO>' });
+        // Không cho lấy lùi quá 2 giờ: chỉ dùng cho buổi đo vừa chạy, không phải để tải lịch sử.
+        if (tu < Date.now() - 2 * 3600_000) return json(400, { ok: false, loi: 'chỉ lấy được trong 2 giờ gần nhất' });
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', ...KHONG_LUU_DEM });
+        return res.end(nhatKy.suKien.filter((e) => Date.parse(e.t) >= tu).map((e) => `${JSON.stringify(e)}\n`).join(''));
+      }
       if (req.method === 'POST' && u.pathname === '/ice') {
         const than = JSON.parse(await docThan(req));
         const ung = Array.isArray(than.ungVien) ? than.ungVien.slice(0, 50).map((c) => String(c).slice(0, 300)) : [];
@@ -144,7 +157,7 @@ function taoMayDich({
   function xuLyWs(req, socket, dich) {
     const khoa = req.headers['sec-websocket-key'];
     const ma = layMaThu(req.url);
-    nhatKy.ghi('ws', { ip: socket.remoteAddress, cong: socket.remotePort, dich, suKien: 'mo', ma });
+    nhatKy.ghi('ws', { ip: socket.remoteAddress, cong: socket.remotePort, congDich: socket.localPort, dich, suKien: 'mo', ma });
     if (!khoa) { socket.destroy(); return; }
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
       + `Sec-WebSocket-Accept: ${g.chapNhanWs(khoa)}\r\n\r\n`);
@@ -185,7 +198,7 @@ function taoMayDich({
           const goi = dem.subarray(2, 2 + dem.readUInt16BE(0));
           dem = dem.subarray(2 + goi.length);
           const q = g.docDns(goi);
-          nhatKy.ghi('dns', { ip: s.remoteAddress, cong: s.remotePort, giaoThuc: 'tcp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
+          nhatKy.ghi('dns', { ip: s.remoteAddress, cong: s.remotePort, congDich: s.localPort, giaoThuc: 'tcp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
           if (q) { const tl = g.traLoiDns(goi, q, diaChiDns); const dd = Buffer.alloc(2); dd.writeUInt16BE(tl.length); s.write(Buffer.concat([dd, tl])); }
         }
       });
@@ -200,7 +213,7 @@ function taoMayDich({
     if (cong.stun !== null) {
       const s = await ngheUdp(host, cong.stun, (sock, m, r) => {
         const yc = g.docStun(m);
-        nhatKy.ghi('stun', { ip: r.address, cong: r.port, hopLe: Boolean(yc), kieu: yc ? yc.kieu : null });
+        nhatKy.ghi('stun', { ip: r.address, cong: r.port, congDich: congThat.stun, hopLe: Boolean(yc), kieu: yc ? yc.kieu : null });
         if (yc && yc.kieu === 0x0001) sock.send(g.traLoiStun(yc, r.address, r.port), r.port, r.address);
       }, (e) => loiNoiBo('udp-stun', e));
       udp.push(s);
@@ -209,7 +222,7 @@ function taoMayDich({
     if (cong.dns !== null) {
       const s = await ngheUdp(host, cong.dns, (sock, m, r) => {
         const q = g.docDns(m);
-        nhatKy.ghi('dns', { ip: r.address, cong: r.port, giaoThuc: 'udp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
+        nhatKy.ghi('dns', { ip: r.address, cong: r.port, congDich: congThat.dns, giaoThuc: 'udp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
         if (q) sock.send(g.traLoiDns(m, q, diaChiDns), r.port, r.address);
       }, (e) => loiNoiBo('udp-dns', e));
       udp.push(s);
@@ -290,6 +303,7 @@ async function chayDongLenh() {
     cong: { http: so('cong-http', 8080), https: so('cong-https', 8443), stun: so('cong-stun', 3478), dns: so('cong-dns', 53), quic: so('cong-quic', 443) },
     ipTraLoi: { v4: ts['ip-tra-loi'] || null, v6: ts['ip-tra-loi-v6'] || null },
     vungDns: ts['vung-dns'] || null,
+    choTaiNhatKyTu: String(ts['cho-tai-nhat-ky-tu'] || '').split(',').filter(Boolean),
     nhatKy,
   });
   let c;

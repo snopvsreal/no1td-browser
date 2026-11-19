@@ -45,7 +45,17 @@ Lỗi nội bộ của công cụ (gói hỏng, lỗi socket) được ghi thàn
 ## Kiểm thử
 `npm run test:net` (cũng nằm trong `npm test`): chạy máy đích, ba loại proxy, bẫy loopback trên 127.0.0.1 với cổng ngẫu nhiên.
 
-## Chưa có ở B2a (làm ở B2b, cần chủ dự án)
-- Đo **độ phủ ghi nhận gói tin** (`pktmon` trên Windows, `tcpdump -i pktap,all -k` trên macOS) với từng loại lưu lượng đối chứng.
-- **Đường đi của truy vấn DNS tới DNS bẫy** (máy thử mặc định hỏi router, không hỏi Mac) — chờ chủ dự án chọn cách.
+## B2b: đo độ phủ ghi nhận (Windows)
+| Công cụ | Làm gì |
+|---|---|
+| `doi-chung.js` (`npm run spike:doi-chung`) | Từ máy thử, cố ý gửi thẳng mỗi loại lưu lượng (HTTP, HTTPS, WebSocket, STUN, UDP/443, DNS trực tiếp, DNS qua bộ phân giải hệ thống, loopback TCP/UDP; IPv4 + IPv6) tới máy đích/bẫy. Ghi bản kê khai có **cổng nguồn cục bộ** của từng mục |
+| `lib/pcapng.js` | Đọc tệp pcapng (`pktmon etl2pcap`): IP, cổng, SYN, tên DNS; đếm gói không đọc được; tệp bị cắt ⇒ lỗi |
+| `do-phu.js` (`npm run spike:do-phu`) | Đối chiếu từng mục với máy đích, bẫy loopback, gói tin, WFP 5156/5157 theo bảng B.4; thiếu tín hiệu bắt buộc hoặc kích thích lỗi ⇒ "CHƯA CHỨNG MINH". Xuất báo cáo đầy đủ và bản ẩn IP |
+| `windows/buoi-do-b2b.ps1` | Cả buổi đo, quyền quản trị: lưu trạng thái gốc → bật kiểm toán WFP, đổi DNS sang máy đích (M2-6), `pktmon` ghi → chạy đối chứng → **luôn khôi phục và đọc lại để xác nhận** (khối finally; `-KhoiPhuc` nếu bị ngắt) → phân tích. `-ChiKiemTra`: không cần quyền, không đổi gì |
+
+Hướng dẫn từng bước cho chủ dự án: `docs/runbooks/MAY_WINDOWS_PHU.md` mục 4.
+`pktmon --comp nics` không thấy lưu lượng loopback; theo B.4 nguồn gói tin cho loopback là "nếu card loopback được ghi" nên
+không bắt buộc — loopback được chứng minh bằng bẫy + WFP. macOS (`tcpdump -i pktap,all -k`) làm ở B9.
+
+## Chưa có
 - Ca đối chứng dùng trình duyệt thật (PAC `PROXY <cầu>; DIRECT`, cầu "hỏng mở") cần cầu proxy và cách khởi chạy Chromium của B3–B4.
