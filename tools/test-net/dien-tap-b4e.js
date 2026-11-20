@@ -26,13 +26,31 @@ function laQuanTri() {
   try { return /S-1-16-12288|S-1-16-16384/.test(execFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), ['/groups'], { encoding: 'utf8', windowsHide: true })); } catch { return true; }
 }
 
-// Đánh giá MỘT lần chạy kịch bản từ kê khai + mã thoát. -> { dat, ly: [...], soBanGhi, loiDoiChung: [...] }
-function danhGiaDienTap(keKhai, maThoat) {
+const TAT_CA = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14'];
+// Bản ghi phải có cho từng ca (theo spike/thu-ranh-gioi.js). S12 có thể "không áp dụng" (Mac không IPv6 — luôn vậy khi diễn tập).
+function banGhiMongDoi(ca, keKhai) {
+  if (ca === 'S7') return ['S7kcj', 'S7kcn', 'S7kcd', 'S7ddj', 'S7ddn', 'S7ddd', 'S7doj', 'S7don', 'S7dod'];
+  if (ca === 'S11') return ['S11t'];
+  if (ca === 'S12' && keKhai && keKhai.khongApDung && keKhai.khongApDung.S12) return [];
+  if (ca === 'S14') return ['S14at', 'S14ad', 'S14bt', 'S14bd'];
+  return [`${ca}t`, `${ca}d`];
+}
+
+// Đánh giá MỘT lần chạy kịch bản từ kê khai + mã thoát. dsCa: các ca đã yêu cầu (mặc định tất cả).
+// -> { dat, ly: [...], soBanGhi, loiDoiChung: [...] }
+function danhGiaDienTap(keKhai, maThoat, dsCa = TAT_CA) {
   const ly = [];
   if (maThoat !== 0) ly.push(`kịch bản thoát mã ${maThoat}`);
   if (!keKhai) return { dat: false, ly: [...ly, 'không có kê khai'], soBanGhi: 0, loiDoiChung: [] };
   const banGhi = Array.isArray(keKhai.banGhi) ? keKhai.banGhi : [];
   if (!banGhi.length) ly.push('kê khai không có bản ghi nào');
+  const coId = new Map(banGhi.map((x) => [x.id, x]));
+  for (const ca of dsCa) for (const id of banGhiMongDoi(ca, keKhai)) if (!coId.has(id)) ly.push(`thiếu bản ghi ${id}`);
+  for (const r of banGhi) {
+    const muon = r.id && r.id.endsWith('t') || /^S7..[jn]$/.test(r.id || '') || /^S14[ab]t$/.test(r.id || '') ? 'that' : 'doi-chung';
+    if (!['that', 'doi-chung'].includes(r.cauHinh)) ly.push(`${r.id}: cấu hình lạ "${r.cauHinh}"`);
+    else if (r.cauHinh !== muon) ly.push(`${r.id}: cấu hình "${r.cauHinh}" không khớp tên bản ghi`);
+  }
   for (const r of banGhi.filter((x) => x.cauHinh === 'that' && x.loi)) ly.push(`${r.id} (cấu hình thật) lỗi: ${String(r.loi).slice(0, 160)}`);
   for (const r of banGhi.filter((x) => x.cauHinh === 'that' && !x.loi && !(Number.isFinite(x.tBatDau) && Number.isFinite(x.tKetThuc)))) ly.push(`${r.id} thiếu khoảng thời gian`);
   if (Array.isArray(keKhai.conSot) && keKhai.conSot.length) ly.push(`${keKhai.conSot.length} trình duyệt/phiên chưa xác nhận đã thoát`);
@@ -84,7 +102,7 @@ async function main() {
       const ma = await chayKichBan(thuMuc, loai, ts);
       let keKhai = null;
       try { keKhai = JSON.parse(fs.readFileSync(path.join(thuMuc, 'ke-khai-b4.json'), 'utf8')); } catch { /* không có */ }
-      tongKet.push({ loai, ma, phut: Math.round((Date.now() - bd) / 6000) / 10, ...danhGiaDienTap(keKhai, ma) });
+      tongKet.push({ loai, ma, phut: Math.round((Date.now() - bd) / 6000) / 10, ...danhGiaDienTap(keKhai, ma, ts.ca ? ts.ca.split(',') : TAT_CA) });
     }
   } finally {
     await mac.dung().catch(() => {});
@@ -102,4 +120,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { danhGiaDienTap, docThamSo };
+module.exports = { danhGiaDienTap, docThamSo, banGhiMongDoi };

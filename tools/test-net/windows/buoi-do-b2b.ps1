@@ -335,7 +335,14 @@ function DungKichBanVaTrinhDuyetThu {
   $bin = [IO.Path]::GetFullPath((Join-Path $ThuMucSpike 'bin')) + '\'
   # Tệp kịch bản B4e trong đối số của node, viết tuyệt đối HAY tương đối (đầu chuỗi, sau dấu cách / nháy / phân cách thư mục).
   $reKb = '(^|[\s"\\/])(spike[\\/](thu-ranh-gioi|app-ranh-gioi|app-doi-chung)|tools[\\/]test-net[\\/]chay-kich-ban-ngoai)\.js'
-  $timKb = { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -match $reKb }) }
+  # Chương trình nhận việc ĐÃ trả kết quả cho buổi này (có kich-ban-xong.json): nó không còn làm gì cho buổi này nữa và có thể đang
+  # CHỜ buổi kế tiếp của chuỗi (chay-chuoi-b4e.ps1, --so-buoi) ⇒ không dừng nó. Chưa có kết quả ⇒ dừng như trước (đóng khoảng hở).
+  $pidChua = $null
+  if ($script:thuMuc -and (Test-Path -LiteralPath (Join-Path $script:thuMuc 'kich-ban-xong.json'))) {
+    try { $pidChua = [int](Get-Content -LiteralPath (Join-Path $script:thuMuc 'kich-ban-nhan.json') -Raw -Encoding UTF8 | ConvertFrom-Json).pid } catch { $pidChua = $null }
+  }
+  $reNhan = '(^|[\s"\\/])tools[\\/]test-net[\\/]chay-kich-ban-ngoai\.js'
+  $timKb = { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -match $reKb -and -not ($pidChua -and $_.ProcessId -eq $pidChua -and $_.CommandLine -match $reNhan) }) }
   $timTd = { @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($cft, [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase)) }) }
   try {
     # Kịch bản trước (để nó không mở thêm trình duyệt), rồi trình duyệt + trợ giúp. Lặp tối đa 5 lượt tới khi không còn gì.

@@ -197,6 +197,26 @@ Parsec giữ một luồng UDP trực tiếp tới Mac mà công cụ không quy
    báo Claude để chạy lại thành hai nửa (`--ca=S1,S2,S3,S4,S5,S6,S7` và `--ca=S9,S10,S11,S12,S13,S14`).
 4. Bị ngắt giữa chừng: `-KhoiPhuc` như 4.3. Trình duyệt thử còn sót (cửa sổ Chrome thử không tự đóng): đóng bằng nút X.
 
+### 4b.3. Cách nhanh (từ 20/11/2026): diễn tập, kiểm tra trước, chạy liền 6 buổi
+Điều kiện bắt buộc: **Mac và Windows cùng mạng Wi-Fi nhà**, Mac không ngủ (`caffeinate -dimsu -t 14400 &` trên Mac), không ai điều
+khiển máy Windows qua Parsec từ chiếc Mac dùng để đo (Parsec bị dừng suốt chuỗi). Đo 20/11/2026: Mac rời mạng giữa buổi và Wi-Fi USB
+của Windows rớt nhiều lần ⇒ nhiều ca phải đo lại.
+1. **Diễn tập** (không cần Mac, không cần quyền quản trị, ~30–45 phút): `node tools/test-net/dien-tap-b4e.js`. Chạy kịch bản S1–S14
+   với cả 3 loại proxy trên chính máy Windows để bắt lỗi của kịch bản. **Không** chứng minh "không rò" (không có mạng thật). Phải thấy
+   `ĐẠT` cho cả 3 loại; chạy lại sau mỗi lần sửa kịch bản.
+2. **Kiểm tra trước** (chỉ đọc, ~5 giây): `node tools/test-net/kiem-truoc-buoi.js --mac=<IPv4 Mac> --mac-v6=<IPv6 Mac>`. `[CHẶN]` ⇒ sửa
+   rồi mới đo. `[CHÚ Ý]` nên xử lý: máy tự ngủ (đặt "Never" khi cắm điện), **USB selective suspend** (bộ Wi-Fi USB có thể bị tắt nguồn
+   ⇒ rớt mạng; tắt trong Power Options → Change advanced power settings → USB settings — bạn tự đổi).
+3. **Chạy liền nhiều buổi** (~3 giờ cho 6 buổi; để máy yên, VD qua đêm):
+   - Cửa sổ THƯỜNG (Claude chạy sẵn): `node tools/test-net/chay-kich-ban-ngoai.js --so-buoi=6`
+   - PowerShell **"Run as administrator"**:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File tools\test-net\windows\chay-chuoi-b4e.ps1 -IpMayDich <IPv4 Mac> -IpMayDichV6 <IPv6 Mac> -HangXomV6Mac <MAC Wi-Fi Mac>
+     ```
+   Mỗi buổi tự kiểm tra trước (chặn ⇒ thử lại 10 phút rồi dừng chuỗi), tự đo, tự khôi phục máy, tự chấm. Buổi nào **chưa khôi phục được
+   máy** (mã 4) ⇒ chuỗi **dừng ngay** — chạy `buoi-do-b2b.ps1 -KhoiPhuc`. Parsec được bật lại khi chuỗi kết thúc, kể cả khi lỗi. Tổng
+   kết: `.spike-data\chuoi-b4e-<thời điểm>.json`. Chỉ chạy vài buổi: `-Buoi 'https:v4,socks5:v4'`.
+
 ---
 
 ## 5. Sự cố thường gặp

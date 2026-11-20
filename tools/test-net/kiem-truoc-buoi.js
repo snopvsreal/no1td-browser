@@ -22,6 +22,7 @@ const { phanTichDiaChi } = require('./lib/dia-chi');
 
 const GOC = path.resolve(__dirname, '../..');
 const CONG_DIEU_KHIEN = 18999;
+const SPKI = /^[A-Za-z0-9+/]{43}=$/; // SHA-256 base64 (như cdp-pipe kiểm)
 const HE = process.env.SystemRoot || 'C:\\Windows';
 
 function thuTcp(host, port, ms = 3000) {
@@ -35,9 +36,15 @@ function thuTcp(host, port, ms = 3000) {
 }
 
 function layCauHinh(host, ms = 5000) {
-  return new Promise((res) => {
+  return new Promise((resGoc) => {
+    let daXong = false;
+    const res = (v) => { if (!daXong) { daXong = true; clearTimeout(han); resGoc(v); } };
+    // Hạn TỔNG luôn kết thúc lời hứa (timeout của http chỉ là hạn không hoạt động — đầu kia nhỏ giọt dữ liệu thì không bao giờ hết).
+    const han = setTimeout(() => { res({ ok: false, loi: 'quá hạn tổng' }); try { rq.destroy(); } catch { /* đã đóng */ } }, ms + 3000);
     const rq = http.get({ host, port: CONG_DIEU_KHIEN, path: '/b4/cau-hinh', timeout: ms, agent: false }, (r) => {
-      let s = ''; r.setEncoding('utf8'); r.on('data', (c) => { s += c; });
+      let s = ''; r.setEncoding('utf8'); r.on('data', (c) => { s += c; if (s.length > 1_000_000) rq.destroy(new Error('trả lời quá lớn')); });
+      r.on('aborted', () => res({ ok: false, loi: 'trả lời bị ngắt' }));
+      r.on('error', (e) => res({ ok: false, loi: e.code || e.message }));
       r.on('end', () => { try { const j = JSON.parse(s); res(r.statusCode === 200 && j.ok ? { ok: true, j } : { ok: false, loi: `HTTP ${r.statusCode}` }); } catch { res({ ok: false, loi: 'trả lời không phải JSON' }); } });
     });
     rq.on('timeout', () => rq.destroy(new Error('hết giờ')));
@@ -74,14 +81,18 @@ async function kiemTra({ mac, macV6 = null, tienTrinhFn = tienTrinh, nguonFn = c
     if (!cf.ok) chan.push(`Mac trả lời nhưng không đọc được cấu hình máy đích (${cf.loi}) — khởi động lại mac-b4`);
     else {
       const j = cf.j;
-      const du = j.mayDich && Number.isInteger(j.mayDich.http) && j.proxy && ['http', 'https', 'socks5'].every((l) => j.proxy[l] && Number.isInteger(j.proxy[l].cong));
+      const cong = (x) => Number.isInteger(x) && x >= 1 && x <= 65535;
+      const du = typeof j.vung === 'string' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(j.vung) && j.mayDich && cong(j.mayDich.http) && cong(j.mayDich.https)
+        && SPKI.test(String(j.mayDich.spkiSha256)) && j.proxy && SPKI.test(String(j.proxy.https && j.proxy.https.spkiSha256)) && ['http', 'https', 'socks5'].every((l) => j.proxy[l] && cong(j.proxy[l].cong)
+        && typeof j.proxy[l].ten === 'string' && j.proxy[l].ten && typeof j.proxy[l].matKhau === 'string' && j.proxy[l].matKhau.length >= 8);
       if (!du) chan.push('cấu hình máy đích thiếu cổng proxy/máy đích — mac-b4 có đúng phiên bản không?');
       else {
         dat.push(`Mac ${mac} trả lời, cấu hình máy đích đủ (vùng ${j.vung})`);
         if (macV6) {
-          if (j.ipMacV6 !== macV6) chan.push(`Mac khai IPv6 ${j.ipMacV6 || '(không có)'} khác --mac-v6 ${macV6}`);
-          const v6 = await tcpFn(macV6, j.mayDich.http);
-          if (!v6.ok) chan.push(`Mac IPv6 ${macV6} không tới được (cổng ${j.mayDich.http}: ${v6.loi}) — các buổi chặng IPv6 và ca S12 sẽ hỏng`);
+          const v6 = (x) => { try { return phanTichDiaChi(String(x)).ip; } catch { return null; } };
+          if (!j.ipMacV6 || v6(j.ipMacV6) !== v6(macV6)) chan.push(`Mac khai IPv6 ${j.ipMacV6 || '(không có)'} khác --mac-v6 ${macV6}`);
+          const t6 = await tcpFn(macV6, j.mayDich.http);
+          if (!t6.ok) chan.push(`Mac IPv6 ${macV6} không tới được (cổng ${j.mayDich.http}: ${t6.loi}) — các buổi chặng IPv6 và ca S12 sẽ hỏng`);
           else dat.push(`Mac IPv6 ${macV6} tới được`);
         }
       }
@@ -100,6 +111,8 @@ async function kiemTra({ mac, macV6 = null, tienTrinhFn = tienTrinh, nguonFn = c
     const od = tienTrinhFn('OneDrive.exe');
     if (od.length) chuY.push('OneDrive đang chạy — nên thoát (lưu lượng của nó làm nhiễu, dù bộ chấm tách được)');
   } catch (e) { chan.push(`không quét được tiến trình (${e.message}) — không biết Chrome thật có đang chạy`); }
+  // ---- lần chạy chuỗi trước bị ngắt khi Parsec đang dừng
+  if (fs.existsSync(path.join(GOC, '.spike-data', 'parsec-can-bat-lai.json'))) chuY.push('lần chạy chuỗi trước bị ngắt khi Parsec đang dừng — chuỗi kế tiếp sẽ bật lại trước; hoặc bật tay: Start-Service Parsec (quyền quản trị)');
   // ---- nguồn điện
   const ngu = nguonFn('SUB_SLEEP', 'STANDBYIDLE');
   if (ngu === null) chuY.push('không đọc được thời gian tự ngủ — kiểm tay: máy không được ngủ trong lúc đo');
@@ -114,9 +127,14 @@ async function kiemTra({ mac, macV6 = null, tienTrinhFn = tienTrinh, nguonFn = c
 if (require.main === module) {
   (async () => {
     const ts = {};
-    for (const a of process.argv.slice(2)) { const m = /^--([a-z0-9-]+)(?:=(.*))?$/.exec(a); if (m) ts[m[1]] = m[2] ?? true; }
     let mac; let macV6 = null;
     try {
+      for (const a of process.argv.slice(2)) {
+        const m = /^--(mac|mac-v6|json)(?:=(.*))?$/.exec(a);
+        if (!m) throw new Error(`tham số lạ: ${a}`);
+        if (ts[m[1]] !== undefined) throw new Error(`tham số lặp: --${m[1]}`);
+        ts[m[1]] = m[2] ?? true;
+      }
       mac = String(ts.mac || '');
       if (phanTichDiaChi(mac).ho !== 4) throw new Error('--mac phải là IPv4');
       if (ts['mac-v6']) { macV6 = String(ts['mac-v6']); if (phanTichDiaChi(macV6).ho !== 6) throw new Error('--mac-v6 phải là IPv6'); }

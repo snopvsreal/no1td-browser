@@ -1,5 +1,25 @@
 # Kết quả kiểm tra
 
+## Lượt 18 — 20/11/2026 (M2 B4e: kiểm tra trước buổi đo, chuỗi nhiều buổi, diễn tập — đã duyệt "Duyệt, làm cả 1, 2, 3")
+
+| Hạng mục | Kết quả |
+|---|---|
+| Diễn tập S1–S14 trên loopback (`dien-tap-b4e.js`, không cần Mac) | **ĐẠT cả 3 loại proxy** — http, https, socks5: mỗi loại 32/32 bản ghi mong đợi (S12 không áp dụng vì không có IPv6), ~12,7 phút, không bản ghi cấu hình thật lỗi, không sót trình duyệt, theo dõi mạng không báo sự cố. Không chứng minh "không rò" (không có mạng thật) |
+| Kiểm tra trước buổi đo (`kiem-truoc-buoi.js`) chạy thật | Chặn đúng khi Mac không ở cùng mạng và khi Chrome thật đang mở; phát hiện **USB selective suspend đang bật** (bộ Wi-Fi Ugreen cắm USB — nghi phạm rớt mạng ở lần đo lại) |
+| Máy đích giả "nhỏ giọt dữ liệu" | Kiểm tra trước tự dừng sau ~8 giây, báo chặn (không treo) |
+| Chuỗi chạy không quyền quản trị / tham số sai | Từ chối; không ghi tín hiệu kết thúc khi không giữ khóa chuỗi |
+| Truyền `-ThamSoKichBan '--loai=http --ho=v4'` qua PowerShell 5.1 | Thử thật: giữ nguyên thành một đối số |
+| `npm test` | node 154/154, Electron 66/66, trình quản lý 36/36; `check:electron-sqlite` đạt |
+
+Codex lượt 35–37 (chỉ đọc). Đã sửa: chuỗi dừng theo TRẠNG THÁI khôi phục trên đĩa (không chỉ mã 4) và khi mã thoát bất thường; Parsec đánh
+dấu cần bật lại trước khi dừng (tệp dấu trên đĩa, bật lại ở lần sau nếu cửa sổ bị tắt ngang), xác nhận cả dịch vụ lẫn `parsecd`; parsecd
+chạy ngoài dịch vụ ⇒ chuỗi từ chối; buổi đo chỉ chừa đúng PID chương trình nhận việc của chính buổi đó; chương trình nhận việc chỉ nhận
+buổi tạo sau lúc nó bắt đầu, có `--so-buoi`, từ chối tham số lạ; tín hiệu kết thúc ghi ở mọi đường thoát (khi giữ khóa); khóa độc quyền
+cho cả chuỗi; diễn tập đòi đủ bộ bản ghi và đúng cấu hình; kiểm tra trước kiểm đủ cấu hình (cổng, vùng, cặp đăng nhập, SPKI), so IPv6
+chuẩn hóa, hạn tổng HTTP. Rủi ro chấp nhận: máy tắt ngang khi Parsec đang dừng ⇒ Parsec chỉ bật lại ở lần chạy chuỗi sau (kiểm tra
+trước nhắc); chương trình nhận việc chết ngay sau lần kiểm ⇒ buổi chờ 10 phút rồi tự khôi phục. **Chưa chạy chuỗi thật** (cần Mac cùng
+mạng).
+
 ## Lượt 17 — 20/11/2026 (M2 B4e: đo lại buổi 1 — proxy HTTP, chặng IPv4; sửa công cụ đo theo kết quả)
 
 Buổi b2b-20261120-071403 (Parsec dừng hẳn, Chrome thật và OneDrive tắt). Kịch bản 34 bản ghi, khôi phục máy đạt. Chấm lần đầu thiếu

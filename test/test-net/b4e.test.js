@@ -475,7 +475,8 @@ const { danhGiaDienTap, docThamSo: docThamSoDienTap } = require('../../tools/tes
 
 test('kiểm tra trước buổi đo: Mac không trả lời / Chrome thật / Chromium thử sót ⇒ CHẶN; Parsec, ngủ, USB suspend ⇒ CHÚ Ý', async () => {
   const CFT = path.join(GOC, '.spike-data', 'cft', '158', 'chrome.exe');
-  const cauHinh = { ok: true, j: { vung: 'thu.no1td', ipMacV6: '2001:db8::10', mayDich: { http: 8080 }, proxy: { http: { cong: 1 }, https: { cong: 2 }, socks5: { cong: 3 } } } };
+  const px = (cong) => ({ cong, ten: 'gia', matKhau: 'x'.repeat(24) });
+  const cauHinh = { ok: true, j: { vung: 'thu.no1td', ipMacV6: '2001:db8::10', mayDich: { http: 8080, https: 8443, spkiSha256: SPKI }, proxy: { http: px(1), https: { ...px(2), spkiSha256: SPKI }, socks5: px(3) } } };
   const mk = (sua = {}) => ({
     mac: '192.168.1.10', macV6: '2001:db8::10',
     tcpFn: async () => ({ ok: true }), cauHinhFn: async () => cauHinh,
@@ -490,6 +491,11 @@ test('kiểm tra trước buổi đo: Mac không trả lời / Chrome thật / C
   assert.equal((await kiemTra(mk({ tcpFn: async (h) => ({ ok: !String(h).includes(':') }) }))).duocDo, false, 'Mac IPv6 không tới được');
   assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, ipMacV6: '2001:db8::99' } }) }))).duocDo, false, 'IPv6 Mac khai khác');
   assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { vung: 'x', mayDich: {} } }) }))).duocDo, false, 'cấu hình thiếu cổng');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, proxy: { ...cauHinh.j.proxy, socks5: { cong: 70000, ten: 'a', matKhau: 'x'.repeat(24) } } } }) }))).duocDo, false, 'cổng ngoài phạm vi');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, proxy: { ...cauHinh.j.proxy, http: { cong: 1 } } } }) }))).duocDo, false, 'thiếu cặp đăng nhập proxy');
+  assert.equal((await kiemTra(mk({ macV6: '2001:0db8:0:0::10' }))).duocDo, true, 'cùng IPv6, cách viết khác');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, mayDich: { ...cauHinh.j.mayDich, spkiSha256: '' } } }) }))).duocDo, false, 'SPKI máy đích hỏng');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, proxy: { ...cauHinh.j.proxy, https: px(2) } } }) }))).duocDo, false, 'thiếu SPKI proxy HTTPS');
   assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: 'C:\Program Files\Google\Chrome\Application\chrome.exe' }] : []) }))).duocDo, false, 'Chrome thật');
   assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: '' }] : []) }))).duocDo, false, 'không đọc được đường dẫn ⇒ coi như Chrome thật');
   assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: CFT }] : []) }))).duocDo, false, 'Chromium thử còn sót');
@@ -503,17 +509,21 @@ test('kiểm tra trước buổi đo: Mac không trả lời / Chrome thật / C
 test('diễn tập: chỉ ĐẠT khi kịch bản mã 0, đủ bản ghi, cấu hình thật không lỗi, không sót, không sự cố mạng; đối chứng lỗi chỉ ghi nhận', () => {
   const kk = (sua = {}) => ({ xong: 'x', conSot: [], suCoMang: [], banGhi: [
     { id: 'S1t', cauHinh: 'that', tBatDau: 1, tKetThuc: 2, loi: null }, { id: 'S1d', cauHinh: 'doi-chung', tBatDau: 3, tKetThuc: 4, loi: 'dns' }], ...sua });
-  const ok = danhGiaDienTap(kk(), 0);
+  const ok = danhGiaDienTap(kk(), 0, ['S1']);
   assert.equal(ok.dat, true, JSON.stringify(ok));
   assert.equal(ok.loiDoiChung.length, 1);
-  assert.equal(danhGiaDienTap(kk(), 1).dat, false);
+  assert.equal(danhGiaDienTap(kk(), 1, ['S1']).dat, false);
   assert.equal(danhGiaDienTap(null, 0).dat, false);
   assert.equal(danhGiaDienTap(kk({ banGhi: [] }), 0).dat, false);
   assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S14bt', cauHinh: 'that', tBatDau: null, tKetThuc: null, loi: 'pha cài worker: x' }] }), 0).dat, false);
   assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S2t', cauHinh: 'that', tBatDau: 1, tKetThuc: null, loi: null }] }), 0).dat, false);
-  assert.equal(danhGiaDienTap(kk({ conSot: [{ pid: 1 }] }), 0).dat, false);
-  assert.equal(danhGiaDienTap(kk({ xong: undefined }), 0).dat, false);
-  assert.equal(danhGiaDienTap(kk({ suCoMang: [{ loai: 'mac-mat' }] }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ conSot: [{ pid: 1 }] }), 0, ['S1']).dat, false);
+  assert.equal(danhGiaDienTap(kk({ xong: undefined }), 0, ['S1']).dat, false);
+  assert.equal(danhGiaDienTap(kk({ suCoMang: [{ loai: 'mac-mat' }] }), 0, ['S1']).dat, false);
+  assert.equal(danhGiaDienTap(kk(), 0).dat, false, 'mặc định đòi đủ S1–S14');
+  assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S1t', cauHinh: 'that', tBatDau: 1, tKetThuc: 2 }] }), 0, ['S1']).dat, false, 'thiếu S1d');
+  assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S1t', cauHinh: 'doi-chung', tBatDau: 1, tKetThuc: 2 }, { id: 'S1d', cauHinh: 'doi-chung', tBatDau: 3, tKetThuc: 4 }] }), 0, ['S1']).dat, false, 'S1t mang cấu hình đối chứng');
+  assert.equal(danhGiaDienTap(kk({ khongApDung: { S12: 'x' }, banGhi: [{ id: 'S1t', cauHinh: 'that', tBatDau: 1, tKetThuc: 2 }, { id: 'S1d', cauHinh: 'doi-chung', tBatDau: 3, tKetThuc: 4 }] }), 0, ['S1', 'S12']).dat, true, 'S12 không áp dụng');
   assert.deepEqual(docThamSoDienTap([]).loai, ['http', 'https', 'socks5']);
   for (const sai of [['--loai=ftp'], ['--loai=http,http'], ['--ca=S8'], ['--s11-giay=1'], ['--may-dich=1.2.3.4'], ['x']]) assert.throws(() => docThamSoDienTap(sai), Error, sai.join(' '));
 });

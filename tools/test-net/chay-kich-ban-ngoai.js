@@ -9,7 +9,8 @@
 // kịch bản và ghi <thư mục buổi đo>/kich-ban-xong.json { maThoat }. Mọi giá trị trong tệp chờ được kiểm chặt; chỉ chạy đúng
 // spike/thu-ranh-gioi.js.
 //
-//   node tools/test-net/chay-kich-ban-ngoai.js [--so-buoi=N]   (chờ buổi đo MỚI xuất hiện trong .spike-data, tối đa 30 phút mỗi buổi)
+//   node tools/test-net/chay-kich-ban-ngoai.js [--so-buoi=N]   (chờ buổi đo MỚI — tệp chờ tạo SAU lúc chương trình này bắt đầu — tối đa
+//   30 phút mỗi buổi; chạy chương trình này TRƯỚC khi khởi động buổi đo / chuỗi buổi đo)
 // --so-buoi=N (1–6): chạy lần lượt N buổi (chuỗi buổi đo tools/test-net/windows/chay-chuoi-b4e.ps1). Dừng sớm khi chuỗi ghi
 // .spike-data/chuoi-b4e-ket-thuc.json SAU lúc chương trình này bắt đầu (chuỗi kết thúc / bị dừng), hoặc hết 30 phút không có buổi mới.
 
@@ -67,7 +68,8 @@ async function motBuoi(batDauLuc) {
   // Ứng viên: buổi có tệp chờ (≤ 3 giờ), CHƯA bị nhận/xong/hủy. Đúng MỘT ứng viên mới chạy (nhiều ⇒ từ chối, không đoán).
   const ungVien = () => fs.readdirSync(THU_MUC).filter((x) => /^b2b-\d{8}-\d{6}$/.test(x)).map((d) => path.join(THU_MUC, d)).filter((d) => {
     const cho = path.join(d, TEP.cho);
-    return fs.existsSync(cho) && Date.now() - fs.statSync(cho).mtimeMs < 3 * 3600_000 && ![TEP.nhan, TEP.xong, TEP.huy].some((t) => fs.existsSync(path.join(d, t)));
+    // Chỉ buổi có tệp chờ tạo SAU lúc chương trình này bắt đầu: buổi cũ chết dở (chưa kịp ghi hủy) không bao giờ bị nhận nhầm.
+    return fs.existsSync(cho) && fs.statSync(cho).mtimeMs >= batDauLuc && ![TEP.nhan, TEP.xong, TEP.huy].some((t) => fs.existsSync(path.join(d, t)));
   });
   let thuMuc = null;
   for (const han = Date.now() + 30 * 60_000; Date.now() < han && !thuMuc; await ngu(2000)) {
@@ -102,8 +104,9 @@ async function motBuoi(batDauLuc) {
 
 (async () => {
   if (laQuanTri()) { console.error('Đang có quyền quản trị — chương trình này phải chạy ở QUYỀN THƯỜNG.'); process.exit(1); }
-  const tsSo = process.argv.slice(2).find((a) => a.startsWith('--so-buoi='));
-  const soBuoi = tsSo ? Number(tsSo.slice('--so-buoi='.length)) : 1;
+  const ts = process.argv.slice(2);
+  if (ts.some((a) => !/^--so-buoi=\d+$/.test(a)) || ts.length > 1) { console.error('Tham số duy nhất cho phép: --so-buoi=N (1–6)'); process.exit(1); }
+  const soBuoi = ts.length ? Number(ts[0].slice('--so-buoi='.length)) : 1;
   if (!Number.isInteger(soBuoi) || soBuoi < 1 || soBuoi > 6) { console.error('--so-buoi phải là số nguyên 1–6'); process.exit(1); }
   const batDauLuc = Date.now();
   const ketQua = [];
