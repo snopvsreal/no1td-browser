@@ -13,7 +13,7 @@
 // 'bat-dau-dong' | 'da-dong' | 'loi', ... }.
 
 const { spawn } = require('node:child_process');
-const { moPhienMang, quyetDinhXacThuc } = require('./phien-mang');
+const { moPhienMang, quyetDinhXacThuc, datChinhSachWebRtc } = require('./phien-mang');
 const { khoiChay } = require('./cdp-pipe');
 const { taoCauProxy } = require('./cau-proxy');
 const { danhTinhToi, danhSachTienTrinh } = require('./cay-tien-trinh');
@@ -24,6 +24,7 @@ async function moKhongJob(ch) {
   const cau = taoCauProxy({ upstream: ch.upstream });
   const c = await cau.batDau();
   const goc = `http://127.0.0.1:${c.cong}`;
+  datChinhSachWebRtc(ch.userDataDir); // như đường thật
   const b = khoiChay({ exe: ch.exe, userDataDir: ch.userDataDir, congCau: c.cong, doLuong: ch.doLuong,
     spawnFn: (e, a, o) => spawn(e, a, { ...o, detached: true }) });
   b.onSuKien((m) => {

@@ -132,6 +132,13 @@ nào ⇒ **Chưa chứng minh**.
   `s4.<vùng>:443` để chắc có UDP/443. S10 mở đích nội bộ bằng kích hoạt từ ngoài (điều hướng cấp cao); link-local: không áp dụng
   (URL không mang được định danh vùng của `fe80::`). S14 "đóng tab" = trang tự rời đi (về `about:blank`) — như nhau ở thật và
   đối chứng; pha b: worker cũ gửi yêu cầu "mở lại" mang mã của lần cài.
+- **Sau buổi đo 1 (19–20/11/2026, đã duyệt "Duyệt, làm tiếp"):** (a) rò WebRTC thật ⇒ phiên ghi chính sách WebRTC vào
+  `Default/Preferences` trước mỗi lần khởi chạy (`webrtc.ip_handling_policy=disable_non_proxied_udp`, tắt UDP không qua proxy) + cờ
+  `--profile-directory=Default`; tệp hỏng/không ghi được ⇒ từ chối phiên. (b) Trình duyệt chạy ở quyền thường (giao ước tệp có mã phiên với
+  buổi đo quản trị). (c) DNS bẫy chỉ trả lời tên thuộc vùng thử (NXDOMAIN cho tên khác — ghi nhật ký vẫn đủ). (d) Bộ chấm chỉ bỏ qua
+  luồng QUY ĐƯỢC (WFP, đúng lần kết nối) cho ứng dụng người dùng ngoài phiên hoặc tiến trình đối chứng đầu buổi (PID + khoảng sống); dịch
+  vụ hệ thống ⇒ chưa chứng minh; Chromium thử / node ngoài phiên / luồng không quy được ⇒ rò. Rủi ro còn lại chấp nhận: ghép WFP ±3 s
+  (bù lệch đồng hồ) có thể quy nhầm nếu tiến trình khác dùng lại đúng bộ 5 trong 3 s.
 
 ### 2.6. Tường lửa mức hệ điều hành (B4f, chỉ khi có rò)
 Chính sách theo vai trò, bằng tường lửa Windows (quy tắc theo đường dẫn chương trình) hoặc WFP:

@@ -1,5 +1,33 @@
 # Kết quả kiểm tra
 
+## Lượt 16 — 19/11/2026 (M2 B4e: buổi đo thật đầu tiên — proxy HTTP, chặng IPv4)
+
+**Phát hiện RÒ THẬT — S2 (WebRTC), cấu hình thật** (cầu + Job + cờ ranh giới, cấu hình proxy đọc lại từ net-log đúng "chỉ cầu"):
+Chrome for Testing 158 vẫn (1) tra tên máy chủ STUN (`s2.<vùng>`) qua DNS hệ thống — 4 truy vấn UDP tới DNS bẫy trên Mac, không qua
+proxy; (2) gửi gói STUN qua UDP THẲNG từ IP thật của Windows (IPv4 và IPv6) tới Mac:3478 — bẫy STUN nhận 8 gói từ IP thật. WFP quy
+các luồng này cho chính tiến trình Chrome thử của phiên. ⇒ cờ `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` KHÔNG có tác
+dụng trên bản này. Mọi ca khác (S1, S3–S14): WFP không có kết nối nào của Chrome thử tới Mac ở các bản ghi cấu hình thật.
+
+**Bộ chấm chấm KHÔNG ĐẠT cả 14 ca — phần lớn là nhiễu, cần sửa bộ chấm:** trong buổi đo DNS cả máy trỏ về Mac và DNS bẫy trả mọi tên về
+IP Mac, nên ứng dụng khác đang mở cũng kết nối tới Mac (Chrome thật ~2.700 lượt, ứng dụng Claude, Parsec, Defender, OneDrive, svchost).
+Bộ chấm tính MỌI luồng tới Mac là rò bất kể tiến trình. Dữ liệu buổi đo giữ nguyên trong `.spike-data\b2b-20261119-221257` để chấm lại.
+
+**Sửa sau buổi đo (20/11/2026):**
+- **Chặn WebRTC:** thí nghiệm `spike/thu-webrtc.js` (phiên thật, STUN trên IP LAN, tên STUN phải tra DNS) tái hiện được 2/2 lần: chỉ có cờ ⇒
+  dịch vụ mạng tự gửi 2 truy vấn DNS tra tên STUN; ghi chính sách WebRTC vào Preferences của hồ sơ ⇒ 0 DNS, 0 STUN, 0 ứng viên ICE. Phiên
+  thật giờ tự ghi chính sách (`datChinhSachWebRtc`, fail-closed) + `--profile-directory=Default`. Chạy lại B4b với Chrome thật: ĐẠT.
+- **Bộ chấm:** tách lưu lượng ngoài phiên theo quy tắc chặt (mục 2.7 kế hoạch con). Chấm lại buổi 1: luồng UDP của Parsec tới Mac không quy
+  được ⇒ mọi ca bị tính rò ⇒ **kết quả S1–S14 buổi 1 không dùng để kết luận; phải đo lại khi tắt Parsec**. Riêng S2 là rò thật (net-log
+  của chính phiên xác nhận dịch vụ mạng mở UDP tới DNS bẫy).
+- **Giảm nhiễu:** DNS bẫy chỉ trả lời vùng thử; buổi đo ghi PID + khoảng sống của tiến trình đối chứng đầu buổi; trang thử gửi ICE sau 5 s.
+- Codex lượt 21–27: siết ghép theo lần kết nối, PID dùng lại, sự kiện cũ; lượt 27 không còn Nghiêm trọng/Quan trọng (rủi ro còn lại ±3 s
+  ghi ở kế hoạch con). `npm test`: node 141, electron 66, manager 36; `check:electron-sqlite` đạt.
+
+Trục trặc vận hành đã sửa trước buổi này: (1) Chrome chạy bằng quyền quản trị tự mở lại ở quyền thường (ra ngoài Job/CDP) ⇒ kịch bản
+trình duyệt chạy ở quyền thường qua giao ước tệp có mã phiên (`tools/test-net/chay-kich-ban-ngoai.js`); (2) khôi phục bỏ qua gỡ bản ghi
+hàng xóm IPv6 (kiểm khóa sai kiểu bảng) ⇒ sửa `CoKhoa`; (3) mọi đường khôi phục dừng kịch bản + Chrome thử trước, khóa độc quyền buổi
+đo / `-KhoiPhuc`. Codex 20 lượt cho các sửa này, lượt cuối không còn Nghiêm trọng/Quan trọng. Độ phủ công cụ trong buổi: ĐẠT 18/18.
+
 ## Lượt 15 — 19/11/2026 (M2 bước B4e: công cụ cho buổi đo S1–S14 — CHƯA đo thật)
 
 Tệp mới: `tools/test-net/mac-b4.js` (Mac: máy đích + proxy HTTP/HTTPS/SOCKS5 + cổng điều khiển chỉ nhận từ máy thử; cặp đăng nhập giả

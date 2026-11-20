@@ -18,6 +18,7 @@
 //   có đường lùi về mạng thẳng (cờ không có DIRECT/PAC).
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { khoiChay } = require('./cdp-pipe');
 const { taoCauProxy } = require('./cau-proxy');
 const { moHoSo, opsWindows } = require('./khoa-ho-so');
@@ -32,6 +33,29 @@ const HAN_TRA_LOI_MS = 3000;
 function quyetDinhXacThuc(a, goc, cap) {
   if (a && a.source === 'Proxy' && a.origin === goc) return { response: 'ProvideCredentials', username: cap.ten, password: cap.matKhau };
   return { response: a && a.source === 'Server' ? 'Default' : 'CancelAuth' };
+}
+
+// CHÍNH SÁCH WebRTC ghi vào hồ sơ TRƯỚC mỗi lần khởi chạy (B4e, buổi đo 1 — 19/11/2026: chỉ có cờ
+// --force-webrtc-ip-handling-policy thì trang WebRTC vẫn làm dịch vụ mạng của Chromium TỰ tra tên máy chủ STUN qua DNS hệ thống và
+// gửi STUN UDP thẳng từ IP thật; thí nghiệm spike/thu-webrtc.js: khi Preferences có các khóa dưới đây thì không còn truy vấn DNS,
+// không gói STUN, không ứng viên ICE). Gộp vào Preferences sẵn có (giữ các khóa khác). Tệp hỏng / không ghi được ⇒ NÉM LỖI (phiên
+// bị từ chối — fail-closed). Gọi khi đã GIỮ khóa hồ sơ (không ghi vào hồ sơ đang được trình duyệt khác dùng).
+const CHINH_SACH_WEBRTC = Object.freeze({ ip_handling_policy: 'disable_non_proxied_udp', multiple_routes_enabled: false, nonproxied_udp_enabled: false });
+function datChinhSachWebRtc(userDataDir) {
+  const thuMuc = path.join(userDataDir, 'Default');
+  const tep = path.join(thuMuc, 'Preferences');
+  fs.mkdirSync(thuMuc, { recursive: true });
+  let p = {};
+  if (fs.existsSync(tep)) {
+    p = JSON.parse(fs.readFileSync(tep, 'utf8')); // hỏng ⇒ ném (không đè lên thiết lập không đọc được)
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Preferences của hồ sơ không phải đối tượng JSON');
+  }
+  p.webrtc = { ...(p.webrtc && typeof p.webrtc === 'object' ? p.webrtc : {}), ...CHINH_SACH_WEBRTC };
+  const tam = `${tep}.no1td-tam`;
+  fs.writeFileSync(tam, JSON.stringify(p));
+  fs.renameSync(tam, tep);
+  const doc = JSON.parse(fs.readFileSync(tep, 'utf8')).webrtc || {};
+  for (const [k, v] of Object.entries(CHINH_SACH_WEBRTC)) if (doc[k] !== v) throw new Error(`chính sách WebRTC không ghi được (${k})`);
 }
 
 // moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob, coThem, ops, nhatKy, capXacThuc })
@@ -104,6 +128,7 @@ async function moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob = 
     userDataDir, app, ops,
     khoiChayFn: (x) => {
       tepKhoaPhien = x.tepKhoa;
+      datChinhSachWebRtc(userDataDir); // trước khởi chạy, khi đã giữ khóa hồ sơ; lỗi ⇒ phiên bị từ chối
       b = khoiChay({ exe, userDataDir, coThem, congCau: c.cong, troGiupJob: { exe: troGiup, tenJob, ...x }, doLuong, url: urlKhoiDong });
       b.onSuKien(xuLySuKien);
       // Theo dõi mất kênh NGAY từ lúc khởi chạy (không chờ khóa hồ sơ xong).
@@ -195,4 +220,4 @@ async function moPhienMang({ exe, userDataDir, upstream, app, troGiup, tenJob = 
   };
 }
 
-module.exports = { moPhienMang, quyetDinhXacThuc, HAN_JOB_RONG_MAT_CDP_MS, HAN_CAT_CAU_MS };
+module.exports = { moPhienMang, quyetDinhXacThuc, datChinhSachWebRtc, CHINH_SACH_WEBRTC, HAN_JOB_RONG_MAT_CDP_MS, HAN_CAT_CAU_MS };

@@ -107,7 +107,8 @@ function docDns(buf) {
 }
 
 // Trả lời: A -> ipv4, AAAA -> ipv6 (nếu có), loại khác -> không có bản ghi (NOERROR). TTL 0.
-function traLoiDns(buf, cauHoi, { ipv4 = null, ipv6 = null } = {}) {
+// khongTonTai: trả NXDOMAIN (không bản ghi) — dùng cho tên NGOÀI vùng thử khi máy đích chỉ trả lời vùng thử.
+function traLoiDns(buf, cauHoi, { ipv4 = null, ipv6 = null, khongTonTai = false } = {}) {
   const cauHoiGoc = buf.subarray(12, cauHoi.hetCauHoi);
   const traLoi = [];
   const banGhi = (kieu, du) => {
@@ -119,11 +120,11 @@ function traLoiDns(buf, cauHoi, { ipv4 = null, ipv6 = null } = {}) {
     b.writeUInt16BE(du.length, 10);
     traLoi.push(Buffer.concat([b, du]));
   };
-  if (cauHoi.kieu === 1 && ipv4) banGhi(1, Buffer.from(ipv4.split('.').map(Number)));
-  if (cauHoi.kieu === 28 && ipv6) banGhi(28, ipv6SangByte(ipv6));
+  if (!khongTonTai && cauHoi.kieu === 1 && ipv4) banGhi(1, Buffer.from(ipv4.split('.').map(Number)));
+  if (!khongTonTai && cauHoi.kieu === 28 && ipv6) banGhi(28, ipv6SangByte(ipv6));
   const dau = Buffer.alloc(12);
   dau.writeUInt16BE(cauHoi.id, 0);
-  dau.writeUInt16BE(0x8400 | (cauHoi.rd ? 0x0100 : 0), 2); // QR + AA (+RD)
+  dau.writeUInt16BE(0x8400 | (cauHoi.rd ? 0x0100 : 0) | (khongTonTai ? 3 : 0), 2); // QR + AA (+RD) (+RCODE 3 = NXDOMAIN)
   dau.writeUInt16BE(1, 4);
   dau.writeUInt16BE(traLoi.length, 6);
   return Buffer.concat([dau, cauHoiGoc, ...traLoi]);

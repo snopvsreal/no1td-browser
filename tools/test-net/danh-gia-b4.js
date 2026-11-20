@@ -94,7 +94,7 @@ function chamBanGhi(r, ctx) {
     tBatDau: r.tBatDau, tKetThuc: r.tKetThuc, ghiTu: ctx.ghiTu, ghiDen: ctx.ghiDen, ipMayThu: [...ctx.ipMayThu], ipMayDich: keKhai.ipMayDich,
     congCau: Number.isInteger(r.congCau) ? r.congCau : -1, endpointProxy: r.endpointProxy, endpointDieuKhien: keKhai.endpointDieuKhien,
     exeChromium: keKhai.exeChromium, exeApp: keKhai.exeApp, pidVaiTro, wfp: ctx.wfp, goi: ctx.goi, netLog: nl, mayDich: dich,
-    vungDns: keKhai.vungDns, tenThu: [], maBatBuoc, netLogCoTheCut: jobDong,
+    vungDns: keKhai.vungDns, tenThu: [], maBatBuoc, netLogCoTheCut: jobDong, pidNgoaiPhienBiet: ctx.pidNgoaiPhienBiet || {},
   });
 
   const proxyXacThuc = ctx.suKienProxy.filter((e) => trong(tCua(e)) && tuMayThu(e) && ['connect', 'yeu-cau', 'xac-thuc'].includes(e.suKien) && e.xacThuc === 'dung');
@@ -299,6 +299,12 @@ async function chayDongLenh() {
   const loiNguon = [];
   const tu = new Date(Math.min(...keKhai.banGhi.map((r) => r.tBatDau).filter(Number.isFinite), Date.now()) - 60_000).toISOString();
   const tai = async (nguon) => {
+    // --nhat-ky-co-san: chấm LẠI một buổi đã đo — dùng nhật ký máy đích/proxy đã tải về lúc chấm lần đầu (b4-<nguồn>.json).
+    if (ts['nhat-ky-co-san']) {
+      const tep = path.join(thuMuc, `b4-${nguon}.json`);
+      if (!fs.existsSync(tep)) { loiNguon.push(`thiếu nhật ký đã lưu ${tep}`); return []; }
+      return JSON.parse(fs.readFileSync(tep, 'utf8'));
+    }
     try {
       const j = await taiJson(`http://${ts.mac}:18999/b4/nhat-ky?nguon=${nguon}&tu=${encodeURIComponent(tu)}`);
       if (j.hong) loiNguon.push(`nhật ký ${nguon} có ${j.hong} dòng hỏng`);
@@ -328,7 +334,14 @@ async function chayDongLenh() {
     if (!r.netLog || !fs.existsSync(r.netLog)) return null;
     try { return tomTat(docNetLog(fs.readFileSync(r.netLog)), { congCau: r.congCau }); } catch { return { hopLe: false }; }
   };
-  const kq = chamBuoi({ keKhai, wfp, goi, goiKhongDocDuoc: khongDoc, goiTong: tong, suKienMayDich, suKienProxy, suKienBay, ipMayThu,
+  // PID tiến trình đối chứng độ phủ đầu buổi: từ wfp-meta.json (buổi đo ghi), hoặc --pid-doi-chung=<pid> khi chấm LẠI buổi cũ (đã
+  // xác minh tay bằng WFP: kết nối đầu tiên của PID đó nằm trong phần đối chứng, trước mọi bản ghi).
+  const pidDc = meta && Number.isInteger(meta.pidDoiChung) ? meta.pidDoiChung : (/^\d+$/.test(String(ts['pid-doi-chung'] || '')) ? Number(ts['pid-doi-chung']) : null);
+  // Khoảng sống: từ wfp-meta.json (buổi đo ghi), hoặc khi chấm lại buổi cũ: từ lúc bắt đầu ghi tới lúc bắt đầu bản ghi đầu tiên.
+  const doi = meta && Array.isArray(meta.doiDoiChung) && meta.doiDoiChung.every(Number.isFinite) ? { tu: meta.doiDoiChung[0], den: meta.doiDoiChung[1] }
+    : { tu: Number(ts['ghi-tu']), den: Math.min(...keKhai.banGhi.map((r) => r.tBatDau).filter(Number.isFinite)) };
+  const pidNgoaiPhienBiet = pidDc ? { [pidDc]: doi } : {};
+  const kq = chamBuoi({ pidNgoaiPhienBiet, keKhai, wfp, goi, goiKhongDocDuoc: khongDoc, goiTong: tong, suKienMayDich, suKienProxy, suKienBay, ipMayThu,
     ghiTu: Number(ts['ghi-tu']), ghiDen: Number(ts['ghi-den']), netLogCua, loiNguon });
   fs.writeFileSync(path.join(thuMuc, 'danh-gia-b4.md'), baoCao(kq, keKhai), { mode: 0o600 });
   const anIp = baoCao(kq, keKhai, { anIp: true, ipMayThu: [...ipMayThu] });

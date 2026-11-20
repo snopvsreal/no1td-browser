@@ -32,6 +32,8 @@ function coRanhGioiMang(congCau) {
   return [
     `--proxy-server=http://127.0.0.1:${congCau}`,
     '--proxy-bypass-list=<-loopback>',
+    // Cố định hồ sơ "Default": chính sách WebRTC (phien-mang.datChinhSachWebRtc) được ghi vào ĐÚNG hồ sơ này (B4e).
+    '--profile-directory=Default',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--disable-quic',
     '--dns-prefetch-disable',

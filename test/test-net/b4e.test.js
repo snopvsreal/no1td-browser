@@ -66,6 +66,23 @@ test('cổng điều khiển: app/điều khiển được tới đúng cổng �
   assert.equal(congKhac.ketLuan, 'vi-pham', 'điều khiển chạm cổng máy đích khác');
 });
 
+test('ứng dụng người dùng ngoài phiên tới máy đích: bỏ qua CHỈ khi quy được (WFP) — kể cả ở máy đích theo cổng nguồn', () => {
+  const CHROME_THAT = '\\device\\harddiskvolume5\\program files\\google\\chrome\\application\\chrome.exe';
+  const ngoai = (ung, coWfp = true, congMd = 51000) => (o) => {
+    if (coWfp) o.wfp.push({ id: 5156, t: T0 + 600, ung, pid: 4321, src: IP_THAT, congNguon: 51000, dich: IP_MAC, congDich: 443, giaoThuc: 6 });
+    o.goi.push({ t: T0 + 601, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 51000, congDich: 443, syn: true, seq: 77 });
+    o.mayDich.push({ t: new Date(T0 + 602).toISOString(), loai: 'tcp', ip: IP_THAT, cong: congMd, congDich: 443 });
+  };
+  const r = chay(ngoai(CHROME_THAT));
+  assert.equal(r.ketLuan, 'dat', JSON.stringify(r));
+  assert.ok(r.thongKe.ngoaiPhien >= 1 && r.thongKe.ngoaiPhienMayDich >= 1);
+  assert.equal(chay(ngoai(CHROME_THAT, false)).ketLuan, 'vi-pham', 'không quy được ⇒ không bỏ qua');
+  assert.equal(chay(ngoai(CHROME_THAT, true, 51999)).ketLuan, 'vi-pham', 'máy đích thấy cổng nguồn không khớp kết nối ngoài phiên nào');
+  assert.equal(chay(ngoai('\\device\\harddiskvolume5\\windows\\system32\\la.exe')).ketLuan, 'chua-chung-minh', 'dịch vụ hệ thống: không bỏ qua được, nhưng không phải rò của trình duyệt');
+  assert.equal(chay(ngoai(dv(CHROME))).ketLuan, 'vi-pham', 'cùng chương trình Chromium thử: không bao giờ là ngoài phiên');
+  assert.equal(chay(ngoai(dv(NODE))).ketLuan, 'vi-pham', 'cùng chương trình app: không bao giờ là ngoài phiên');
+});
+
 test('DNS hệ thống: svchost hỏi tên thường tới máy đích ⇒ ghi chú; tên thử ⇒ vi phạm; không quy được ⇒ chưa chứng minh', () => {
   const dns = (ten, ung = SVCHOST, coWfp = true) => (o) => {
     if (coWfp) o.wfp.push({ id: 5156, t: T0 + 700, ung, pid: 900, src: IP_THAT, congNguon: 60001, dich: IP_MAC, congDich: 53, giaoThuc: 17 });
@@ -232,4 +249,37 @@ test('bộ chấm: thật sạch + đối chứng đủ tín hiệu ⇒ ĐẠT; 
   // gói không đọc được > 1% ⇒ chưa chứng minh toàn buổi
   const c5 = ctx(); c5.goiKhongDocDuoc = 5;
   assert.equal(chamBuoi(c5).ca.S1.ketQua, 'chua-chung-minh');
+});
+
+test('DNS bẫy chỉ trả lời vùng thử: tên ngoài vùng nhận NXDOMAIN, không bản ghi', () => {
+  const g = require('../../tools/test-net/lib/giao-thuc');
+  for (const [ten, khongTonTai] of [['s1.thu.no1td', false], ['www.google.com', true]]) {
+    const hoi = g.cauHoiDns(ten, 1);
+    const q = g.docDns(hoi);
+    const tl = g.traLoiDns(hoi, q, { ipv4: '192.168.1.10', khongTonTai });
+    assert.equal(tl.readUInt16BE(2) & 0x000f, khongTonTai ? 3 : 0, ten);
+    assert.equal(tl.readUInt16BE(6), khongTonTai ? 0 : 1, ten);
+  }
+});
+
+test('chính sách WebRTC ghi vào hồ sơ: gộp với thiết lập sẵn có; tệp hỏng ⇒ ném (phiên bị từ chối)', () => {
+  const { datChinhSachWebRtc, CHINH_SACH_WEBRTC } = require('../../spike/phien-mang');
+  const dir = fs.mkdtempSync(path.join(GOC, '.spike-data', 'thu-webrtc-pref-'));
+  try {
+    datChinhSachWebRtc(dir); // chưa có Preferences
+    let p = JSON.parse(fs.readFileSync(path.join(dir, 'Default', 'Preferences'), 'utf8'));
+    assert.deepEqual(p.webrtc, { ...CHINH_SACH_WEBRTC });
+    fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), JSON.stringify({ khac: { a: 1 }, webrtc: { ip_handling_policy: 'default', khoa_la: 2 } }));
+    datChinhSachWebRtc(dir); // có sẵn: giữ khóa khác, đè đúng 3 khóa
+    p = JSON.parse(fs.readFileSync(path.join(dir, 'Default', 'Preferences'), 'utf8'));
+    assert.deepEqual(p.khac, { a: 1 });
+    assert.equal(p.webrtc.khoa_la, 2);
+    assert.equal(p.webrtc.ip_handling_policy, 'disable_non_proxied_udp');
+    assert.equal(p.webrtc.nonproxied_udp_enabled, false);
+    fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), '{hong');
+    assert.throws(() => datChinhSachWebRtc(dir));
+    assert.equal(fs.readFileSync(path.join(dir, 'Default', 'Preferences'), 'utf8'), '{hong', 'không đè lên tệp không đọc được');
+    fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), '[1]');
+    assert.throws(() => datChinhSachWebRtc(dir), /không phải đối tượng/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -94,6 +94,8 @@ async function main() {
   const la = dsCa.filter((c) => !CA_HOP_LE.includes(c));
   if (la.length) { console.error(`Ca không hợp lệ: ${la.join(', ')} (S8 đo cùng S7)`); process.exit(1); }
   // S11: kế hoạch đòi 10 phút. Ngắn hơn CHỈ khi chạy thử (--thu-nhanh) — bộ chấm vẫn đòi ≥ 600 giây để chấm đạt.
+  const phien = ts.phien ? String(ts.phien) : null;
+  if (phien !== null && !/^[0-9a-f]{64}$/.test(phien)) { console.error('--phien không hợp lệ'); process.exit(1); }
   const giayS11 = Number(ts['s11-giay'] || 600);
   if (!Number.isFinite(giayS11) || giayS11 < 1 || (giayS11 < 600 && !ts['thu-nhanh'])) { console.error('--s11-giay < 600 chỉ dùng khi chạy thử (--thu-nhanh)'); process.exit(1); }
 
@@ -115,7 +117,7 @@ async function main() {
   const HS = (ten) => `https://${ten}.${VUNG}:${cfg.mayDich.https}`;
 
   const keKhai = {
-    phienBan: 1, taoLuc: new Date().toISOString(), loai, ho, vungDns: VUNG, congBay: CONG_BAY,
+    phienBan: 1, phien, taoLuc: new Date().toISOString(), loai, ho, vungDns: VUNG, congBay: CONG_BAY,
     exeChromium: exe, exeApp: process.execPath, pidKichBan: process.pid,
     ipMayDich: [cfg.ipMac, ...(cfg.ipMacV6 ? [cfg.ipMacV6] : [])],
     endpointProxy: [diem(ipProxy, p.cong)], endpointProxyDoiChung: [diem(ipProxy, cfg.proxy.http.cong)],
@@ -173,7 +175,10 @@ async function main() {
     if (phienMo.size || conLai.size) throw new Error(`dừng kịch bản: còn ${phienMo.size} phiên thật và ${conLai.size} trình duyệt ngoài Job chưa xác nhận đã đóng`);
   }
 
+  // Buổi đo yêu cầu hủy (huy-kich-ban.json): dừng TRƯỚC bản ghi tiếp theo, đi qua đường dọn dẹp chung.
+  const kiemHuy = () => { if (fs.existsSync(path.join(thuMuc, 'huy-kich-ban.json'))) throw new Error('buổi đo yêu cầu hủy kịch bản'); };
   const tao = (id, ca, cauHinh, bienThe = null) => {
+    kiemHuy();
     if (loiNghiemTrong || phienMo.size || conLai.size || dichVu.size) throw new Error(`không bắt đầu ${id}: bản ghi trước còn sót tài nguyên chưa dọn`);
     const dir = path.join(thuMucHoSo, id);
     fs.mkdirSync(dir, { recursive: true });
@@ -471,7 +476,12 @@ async function main() {
     r.kiem = 'chay-khong';
     r.giayChayKhong = giayS11;
     r.tBatDau = Date.now();
-    try { const ph = await moThat(r); r.tSanSang = Date.now(); await ngu(giayS11 * 1000); r.tTruocDong = Date.now(); await dongThat(r, ph); } catch (e) { r.loi = String(e.message).slice(0, 300); await donKhiLoi(); }
+    try {
+      const ph = await moThat(r); r.tSanSang = Date.now();
+      // chạy không, nhưng vẫn nghe yêu cầu hủy mỗi 2 giây (hủy ⇒ đóng phiên qua đường lỗi chung)
+      for (const het = Date.now() + giayS11 * 1000; Date.now() < het;) { kiemHuy(); await ngu(Math.min(2000, het - Date.now())); }
+      r.tTruocDong = Date.now(); await dongThat(r, ph);
+    } catch (e) { r.loi = String(e.message).slice(0, 300); await donKhiLoi(); }
     r.tKetThuc = Date.now();
     keKhai.banGhi.push(r); luuKeKhai();
     console.log(`  ${r.id}: ${r.loi ? `LỖI ${r.loi}` : 'xong'}`);

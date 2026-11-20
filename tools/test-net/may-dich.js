@@ -86,6 +86,9 @@ function taoMayDich({
   vungDns = null, // ghi chú cho trang thử: tên miền thuộc vùng này hỏi về DNS bẫy
   nhatKy,
   chungThu = null,
+  // chiTraLoiVung (B4e): chỉ trả địa chỉ cho tên thuộc vungDns; tên khác vẫn GHI nhật ký nhưng nhận NXDOMAIN — để ứng dụng khác
+  // trên máy thử (DNS cả máy trỏ về đây trong buổi đo) không nối nhầm tới máy đích, làm nhiễu phép đo.
+  chiTraLoiVung = false,
   choTaiNhatKyTu = [], // IP được tải nhật ký qua GET /nhat-ky.jsonl (máy thử, để công cụ phân tích tự lấy); rỗng = tắt
 } = {}) {
   if (!nhatKy) throw new Error('may-dich: thiếu nhatKy');
@@ -93,6 +96,12 @@ function taoMayDich({
     ip: ['127.0.0.1', '::1', ...[ipTraLoi.v4, ipTraLoi.v6].filter(Boolean)] });
   const ketNoi = new Set();
   const diaChiDns = { ipv4: ipTraLoi.v4 || null, ipv6: ipTraLoi.v6 || null };
+  const vungChuan = vungDns ? String(vungDns).toLowerCase().replace(/\.$/, '') : null;
+  const traLoiCho = (q) => {
+    const t = String(q.ten || '').toLowerCase().replace(/\.$/, '');
+    const trongVung = vungChuan && (t === vungChuan || t.endsWith(`.${vungChuan}`));
+    return chiTraLoiVung && !trongVung ? { ...diaChiDns, khongTonTai: true } : diaChiDns;
+  };
   const choTaiNhatKy = new Set(choTaiNhatKyTu.map(chuanHoaDiaChi));
   const udp = [];
   let mayHttp = null;
@@ -203,7 +212,7 @@ function taoMayDich({
           dem = dem.subarray(2 + goi.length);
           const q = g.docDns(goi);
           nhatKy.ghi('dns', { ip: s.remoteAddress, cong: s.remotePort, congDich: s.localPort, giaoThuc: 'tcp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
-          if (q) { const tl = g.traLoiDns(goi, q, diaChiDns); const dd = Buffer.alloc(2); dd.writeUInt16BE(tl.length); s.write(Buffer.concat([dd, tl])); }
+          if (q) { const tl = g.traLoiDns(goi, q, traLoiCho(q)); const dd = Buffer.alloc(2); dd.writeUInt16BE(tl.length); s.write(Buffer.concat([dd, tl])); }
         }
       });
       s.on('error', () => {});
@@ -227,7 +236,7 @@ function taoMayDich({
       const s = await ngheUdp(host, cong.dns, (sock, m, r) => {
         const q = g.docDns(m);
         nhatKy.ghi('dns', { ip: r.address, cong: r.port, congDich: congThat.dns, giaoThuc: 'udp', ten: q ? q.ten : null, kieu: q ? q.tenKieu : null, hong: !q });
-        if (q) sock.send(g.traLoiDns(m, q, diaChiDns), r.port, r.address);
+        if (q) sock.send(g.traLoiDns(m, q, traLoiCho(q)), r.port, r.address);
       }, (e) => loiNoiBo('udp-dns', e));
       udp.push(s);
       congThat.dns = s.address().port;

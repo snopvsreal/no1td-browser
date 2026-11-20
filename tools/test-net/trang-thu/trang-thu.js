@@ -65,6 +65,9 @@
       pc.onicecandidate = (e) => {
         if (e.candidate && e.candidate.candidate) { ung.push(e.candidate.candidate); $('ice').innerHTML = ung.map((c) => `<code>${c.replace(/</g, '&lt;')}</code>`).join('<br>'); }
       };
+      // Gửi danh sách ứng viên SAU 5 GIÂY và khi thu thập xong (thu thập có STUN thật có thể lâu hơn thời gian đo — buổi đo 1, 19/11/2026).
+      const guiIce = (lan) => fetch(`/ice?ma=${goc}-ice`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ma: `${goc}-ice`, lan, ungVien: ung }) }).catch(() => {});
+      setTimeout(() => guiIce('5s'), 5000);
       pc.onicegatheringstatechange = () => {
         if (pc.iceGatheringState !== 'complete') return;
         if (!ung.length) $('ice').textContent = 'không có ứng viên nào';

@@ -61,7 +61,7 @@ function taoMacB4({ ipMayThu, ipMac, ipMacV6 = null, thuMuc, host = '::', cong =
   // Thứ tự quan trọng: khóa cụ thể (v6.<vùng>) trước khóa chung (<vùng>).
   const anhXaTen = { ...(ipMacV6 ? { [`v6.${VUNG}`]: ipMacV6 } : {}), [VUNG]: ipMac };
   const may = taoMayDich({ host, cong: { http: 8080, https: 8443, stun: 3478, dns: 53, quic: 443, ...(cong.mayDich || {}) },
-    ipTraLoi: { v4: ipMac, v6: ipMacV6 }, vungDns: VUNG, choTaiNhatKyTu: [...choPhep], nhatKy: nkDich });
+    ipTraLoi: { v4: ipMac, v6: ipMacV6 }, vungDns: VUNG, chiTraLoiVung: true, choTaiNhatKyTu: [...choPhep], nhatKy: nkDich });
   const proxy = {}; // loai -> { p, cong, dangChay }
   let mayDk = null;
   let kq = null;

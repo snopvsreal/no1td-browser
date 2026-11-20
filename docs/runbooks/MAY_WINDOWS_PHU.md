@@ -162,6 +162,10 @@ QUIC, đích nội bộ, IPv6, để chạy không 10 phút). Mỗi tình huốn
 cụ đo bắt được rò. Mỗi buổi đo một tổ hợp: loại proxy thử (`http`, `https`, `socks5`) × chặng Windows → proxy (`v4`, `v6`) —
 **6 buổi**. Trong buổi đo, máy Windows không duyệt web được, và nhiều cửa sổ Chrome thử tự bật lên rồi tự đóng — đừng bấm vào chúng.
 
+**Trước mỗi buổi, trên Windows:** tắt **Parsec**, **Chrome thật**, **OneDrive** và các ứng dụng đồng bộ/trò chuyện khác (ứng dụng Claude
+được giữ). Lý do (buổi 1, 19/11/2026): trong buổi đo DNS cả máy trỏ về Mac, các ứng dụng này nối tới Mac và làm nhiễu phép đo; riêng
+Parsec giữ một luồng UDP trực tiếp tới Mac mà công cụ không quy được cho tiến trình nào ⇒ mọi ca thành "rò".
+
 ### 4b.1. Trên Mac (Claude trên Mac làm giúp được)
 1. Lấy bản mới: `git switch m2-thu-nghiem && git pull`.
 2. Bản ghi hàng xóm IPv6 tĩnh cho Windows (router chặn dò tìm IPv6 giữa hai máy Wi-Fi, như buổi B2b):
@@ -181,6 +185,10 @@ cụ đo bắt được rò. Mỗi buổi đo một tổ hợp: loại proxy th�
    powershell -ExecutionPolicy Bypass -File tools\test-net\windows\buoi-do-b2b.ps1 -ChiKiemTra -IpMayDich <IPv4 Mac> -IpMayDichV6 <IPv6 Mac> -HangXomV6Mac <MAC Wi-Fi Mac> -KichBan spike/thu-ranh-gioi.js -ThamSoKichBan '--loai=http --ho=v4'
    ```
 2. PowerShell **"Run as administrator"**, cùng lệnh **bỏ** `-ChiKiemTra`. Bạn tự bấm UAC. Không đóng cửa sổ (~30 phút).
+   Phần trình duyệt **phải chạy ở quyền thường** (Chrome chạy bằng quyền quản trị tự mở lại ở quyền thường rồi thoát — ra ngoài
+   Job và kênh điều khiển; gặp 19/11/2026): khi cửa sổ quản trị in `Chờ kịch bản trình duyệt chạy ở QUYỀN THƯỜNG`, kịch bản
+   S1–S14 được chạy từ một cửa sổ THƯỜNG bằng `node tools/test-net/chay-kich-ban-ngoai.js` (Claude chạy sẵn trước khi bạn bấm
+   UAC; nó tự tìm buổi đo đang chờ và từ chối chạy nếu đang có quyền quản trị).
    Sáu buổi: `-ThamSoKichBan` lần lượt là `'--loai=http --ho=v4'`, `'--loai=https --ho=v4'`, `'--loai=socks5 --ho=v4'`,
    `'--loai=http --ho=v6'`, `'--loai=https --ho=v6'`, `'--loai=socks5 --ho=v6'`. Chạy lại riêng vài ca: thêm `--ca=S5,S9`.
 3. Cuối buổi phải thấy `Mọi thiết lập đã về như trước buổi đo.`, bảng độ phủ (B2b) và **bảng S1–S14** (đã ẩn IP):

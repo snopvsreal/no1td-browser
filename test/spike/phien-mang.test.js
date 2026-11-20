@@ -40,7 +40,9 @@ test('cờ ranh giới mạng: chỉ cầu trên loopback, không PAC/DIRECT, c�
   assert.ok(co.includes('--force-webrtc-ip-handling-policy=disable_non_proxied_udp'));
   assert.ok(co.includes('--disable-quic'));
   assert.equal(co.filter((c) => /^--proxy-server=/.test(c)).length, 1);
-  for (const c of co) assert.doesNotMatch(c, /pac|direct|proxy-auto-detect|no-proxy-server/i, c);
+  // "direct" như một TỪ (DIRECT, direct://), không phải chuỗi con của "--profile-directory" (cờ cố định hồ sơ, B4e).
+  for (const c of co) assert.doesNotMatch(c, /pac-url|proxy-pac|\bpac\b|\bdirect\b|direct:\/\/|proxy-auto-detect|no-proxy-server/i, c);
+  assert.ok(co.includes('--profile-directory=Default'), 'cố định hồ sơ có chính sách WebRTC');
   for (const sai of [0, -1, 65536, 1.5, '8080', null, undefined, NaN]) assert.throws(() => coRanhGioiMang(sai), /congCau/);
   // khoiChay: congCau sai bị từ chối trước khi chạy gì; cờ người gọi tự thêm vẫn qua danh sách cho phép (không lách bằng coThem)
   const exe = process.execPath; // tệp có thật, không bao giờ được chạy ở đây

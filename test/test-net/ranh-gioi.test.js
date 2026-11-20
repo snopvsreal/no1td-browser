@@ -82,7 +82,7 @@ test('không quy được / thiếu bằng chứng ⇒ chưa chứng minh', () =
     ['luồng tới proxy của tiến trình khác', (o) => { o.wfp[1].pid = 999; }],
     ['cùng chrome.exe nhưng không thuộc phiên chạm máy đích', (o) => o.wfp.push({ id: 5156, t: T0 + 300, ung: dv(CHROME), pid: 555, src: IP_THAT, congNguon: 1, dich: IP_MAC, congDich: 18080, giaoThuc: 6 })],
     ['PID của phiên nhưng chương trình khác', (o) => o.wfp.push({ id: 5156, t: T0 + 300, ung: '\\device\\x\\la.exe', pid: 100, src: IP_THAT, congNguon: 2, dich: '1.1.1.1', congDich: 443, giaoThuc: 6 })],
-    ['tiến trình lạ tới máy đích', (o) => o.wfp.push({ id: 5156, t: T0 + 300, ung: '\\device\\x\\la.exe', pid: 7, src: IP_THAT, congNguon: 1, dich: IP_MAC, congDich: 8080, giaoThuc: 6 })],
+    ['dịch vụ hệ thống (\\windows\\) tới máy đích', (o) => o.wfp.push({ id: 5156, t: T0 + 300, ung: '\\device\\harddiskvolume5\\windows\\system32\\la.exe', pid: 7, src: IP_THAT, congNguon: 1, dich: IP_MAC, congDich: 8080, giaoThuc: 6 })],
     ['luồng tới proxy KHÔNG có SYN và không có WFP', (o) => o.goi.push({ t: T0 + 400, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50099, congDich: 18080, syn: false })],
     ['WFP cùng bộ 5 nhưng lệch xa thời điểm luồng (bộ 5 tái dùng)', (o) => { o.wfp[1].t = T0 - 60000; }],
     ['mã bắt buộc chỉ có NGOÀI khoảng đo', (o) => { o.netLog.yeuCau[0].t = T0 - 60000; }],

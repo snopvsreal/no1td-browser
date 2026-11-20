@@ -69,12 +69,20 @@ function DocJsonAnToan([string]$tep) {
   return $null
 }
 # Tệp trạng thái dùng được khi có đủ trường cần cho khôi phục (JSON hợp lệ nhưng thiếu trường = KHÔNG dùng được).
-function CoTruong($o, [string[]]$ten) { foreach ($t in $ten) { if (-not ($o.PSObject.Properties.Name -contains $t)) { return $false } }; return $true }
+# Có khóa $k không — đúng cho CẢ trạng thái trong bộ nhớ (bảng [ordered], IDictionary) LẪN trạng thái đọc từ JSON (PSCustomObject).
+# (Lỗi 19/11/2026, buổi đo B4e đầu tiên: chỉ kiểm PSObject.Properties nên với bảng trong bộ nhớ luôn "không có" => bước gỡ bản ghi
+#  hàng xóm IPv6 bị BỎ QUA lặng lẽ mà vẫn báo đã khôi phục.)
+function CoKhoa($o, [string]$k) {
+  if ($null -eq $o) { return $false }
+  if ($o -is [System.Collections.IDictionary]) { return $o.Contains($k) }
+  return ($o.PSObject.Properties.Name -contains $k)
+}
+function CoTruong($o, [string[]]$ten) { foreach ($t in $ten) { if (-not (CoKhoa $o $t)) { return $false } }; return $true }
 function TrangThaiHopLe($tt) {
   if (-not $tt -or -not $tt.thuMuc -or -not $tt.buoc -or -not $tt.dnsGoc -or -not $tt.dnsGoc.guid) { return $false }
   foreach ($k in 'dns', 'kiemToan', 'pktmon') { if ($tt.buoc.$k -isnot [bool]) { return $false } }
   # Bước hàng xóm IPv6 (B4) là tùy chọn: tệp của B2b không có trường này. CÓ thì phải đủ thông tin để gỡ.
-  if ($tt.buoc.PSObject.Properties.Name -contains 'hangXom') {
+  if (CoKhoa $tt.buoc 'hangXom') {
     if ($tt.buoc.hangXom -isnot [bool]) { return $false }
     if ($tt.buoc.hangXom -and (-not $tt.hangXom -or -not $tt.hangXom.ip -or -not $tt.hangXom.mac -or -not $tt.hangXom.guid)) { return $false }
   }
@@ -264,7 +272,7 @@ function KhoiPhucTatCa($tt, [switch]$tatCa) {
   }
   # Hàng xóm IPv6: gỡ khi buổi đo đã (hoặc sắp) thêm; dùng bản sao thì gỡ nếu có thông tin (GoHangXom chỉ gỡ đúng bản ghi tĩnh
   # cùng MAC, và không bao giờ gỡ bản ghi có từ trước buổi đo — trường hợp đó buổi đo đã dừng trước khi thêm).
-  if (($tt.buoc.PSObject.Properties.Name -contains 'hangXom') -and ($tt.buoc.hangXom -or ($tatCa -and $tt.hangXom))) {
+  if ((CoKhoa $tt.buoc 'hangXom') -and ($tt.buoc.hangXom -or ($tatCa -and $tt.hangXom))) {
     try {
       $sai = GoHangXom $tt.hangXom
       if ($sai.Count) { $loi += "hàng xóm IPv6: $($sai -join '; ')" }
@@ -305,8 +313,55 @@ function KhoiPhucTatCa($tt, [switch]$tatCa) {
 }
 
 # ---------------------------------------------------------------- chế độ -KhoiPhuc
+# ---------------------------------------------------------------- dừng kịch bản B4e + trình duyệt thử TRƯỚC khi khôi phục
+# Khôi phục DNS/pktmon/kiểm toán trong khi kịch bản hay trình duyệt thử còn chạy = lưu lượng sau đó không còn được ghi (và đối chứng
+# có đường đi thẳng). Vì vậy MỌI đường khôi phục (xong, lỗi, Ctrl+C, -KhoiPhuc) gọi hàm này trước. Nhận diện CHỈ theo đường dẫn
+# chương trình/tệp kịch bản NẰM TRONG thư mục dự án (Chrome for Testing ở .spike-data\cft, trợ giúp Job ở .spike-data\bin, các tệp
+# kịch bản B4e) — không đụng Chrome thật hay node khác của người dùng. -> $true nếu xác nhận không còn gì.
+# Khóa ĐỘC QUYỀN dùng chung cho buổi đo và -KhoiPhuc (hệ điều hành nhả khi tiến trình thoát, kể cả bị dừng đột ngột).
+function LayKhoaBuoiDo {
+  if (-not (Test-Path -LiteralPath $ThuMucSpike)) { New-Item -ItemType Directory -Force -Path $ThuMucSpike | Out-Null }
+  try { $script:khoaBuoiDo = [IO.File]::Open((Join-Path $ThuMucSpike 'b2b-khoi-phuc.khoa'), 'OpenOrCreate', 'ReadWrite', 'None'); return $null }
+  catch [System.IO.IOException] {
+    # Chỉ lỗi CHIA SẺ / KHÓA (0x80070020, 0x80070021) mới là "đang có tiến trình khác giữ khóa"; lỗi I/O khác báo nguyên văn.
+    if ($_.Exception.HResult -in @(-2147024864, -2147024863)) { return 'đang có một buổi đo hoặc một lần -KhoiPhuc khác chạy — chờ nó xong rồi chạy lại' }
+    return "không mở được tệp khóa: $($_.Exception.Message)"
+  }
+  catch { return "không mở được tệp khóa: $($_.Exception.Message)" }
+}
+$script:daPhaiDung = $false
+function DungKichBanVaTrinhDuyetThu {
+  $cft = [IO.Path]::GetFullPath((Join-Path $ThuMucSpike 'cft')) + '\'
+  $bin = [IO.Path]::GetFullPath((Join-Path $ThuMucSpike 'bin')) + '\'
+  # Tệp kịch bản B4e trong đối số của node, viết tuyệt đối HAY tương đối (đầu chuỗi, sau dấu cách / nháy / phân cách thư mục).
+  $reKb = '(^|[\s"\\/])(spike[\\/](thu-ranh-gioi|app-ranh-gioi|app-doi-chung)|tools[\\/]test-net[\\/]chay-kich-ban-ngoai)\.js'
+  $timKb = { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -match $reKb }) }
+  $timTd = { @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($cft, [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase)) }) }
+  try {
+    # Kịch bản trước (để nó không mở thêm trình duyệt), rồi trình duyệt + trợ giúp. Lặp tối đa 5 lượt tới khi không còn gì.
+    for ($lan = 0; $lan -lt 5; $lan++) {
+      $kb = & $timKb; $td = & $timTd
+      if ($kb.Count -eq 0 -and $td.Count -eq 0) { if ($lan -gt 0) { Dat 'Đã dừng kịch bản B4e / trình duyệt thử còn chạy' }; return $true }
+      $script:daPhaiDung = $true
+      # Dừng cả chương trình NHẬN VIỆC (chay-kich-ban-ngoai.js): nó bị dừng trước khi kịp tạo tiến trình kịch bản thì không bao giờ tạo
+      # được nữa — đóng khoảng hở giữa "kiểm hủy" và "tạo tiến trình" phía quyền thường.
+      foreach ($p in $kb) { ChuY "Dừng tiến trình kịch bản B4e còn chạy: PID $($p.ProcessId)"; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+      foreach ($p in $td) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+      if ($td.Count) { ChuY "Dừng $($td.Count) tiến trình Chrome thử / trợ giúp Job còn chạy" }
+      Start-Sleep -Seconds 2
+    }
+    $con = (& $timKb).Count + (& $timTd).Count
+    if ($con) { Loi "Vẫn còn $con tiến trình kịch bản / Chrome thử sau 5 lượt dừng"; return $false }
+    return $true
+  } catch { Loi "Không kiểm được tiến trình kịch bản / Chrome thử: $_"; return $false }
+}
+
 if ($KhoiPhuc) {
   if (-not (LaAdmin)) { Loi 'Cần chạy PowerShell bằng "Run as administrator".'; exit 1 }
+  # Khóa ĐỘC QUYỀN cho cả thao tác khôi phục (đọc trạng thái → dừng → khôi phục → dọn): hai lần -KhoiPhuc không chạy song song.
+  # Hệ điều hành nhả khóa khi tiến trình thoát (kể cả bị dừng đột ngột).
+  $loiKhoa = LayKhoaBuoiDo
+  if ($loiKhoa) { Loi "Chưa khôi phục: $loiKhoa."; exit 4 }
   $tt = DocJsonAnToan $TepTrangThai
   $dungBanSao = $false
   if (-not (TrangThaiHopLe $tt)) {
@@ -329,6 +384,16 @@ if ($KhoiPhuc) {
     exit 4
   }
   if ($dungBanSao) { ChuY "Dùng bản sao $($tt.thuMuc)\trang-thai.json — khôi phục cả 3 thiết lập cho chắc" }
+  if ((CoKhoa $tt 'pidBuoiDo') -and $tt.pidBuoiDo) {
+    $tienTrinhGoc = Get-Process -Id ([int]$tt.pidBuoiDo) -ErrorAction SilentlyContinue
+    if ($tienTrinhGoc -and "$($tienTrinhGoc.StartTime.ToFileTimeUtc())" -eq "$($tt.taoBuoiDo)") { Loi "Buổi đo (PID $($tt.pidBuoiDo)) VẪN ĐANG CHẠY — dùng Ctrl+C ở cửa sổ đó (nó tự khôi phục); không khôi phục song song."; exit 4 }
+  }
+  # Buổi đo B4e bị ngắt: yêu cầu kịch bản hủy (nếu còn), rồi dừng hẳn mọi kịch bản / Chrome thử TRƯỚC khi khôi phục.
+  if ($tt.thuMuc -and (Test-Path -LiteralPath (Join-Path $tt.thuMuc 'cho-kich-ban.json'))) {
+    try { [IO.File]::WriteAllText((Join-Path $tt.thuMuc 'huy-kich-ban.json'), '{"khoiPhuc":true}', $Utf8) }
+    catch { Loi "Chưa khôi phục: không ghi được yêu cầu hủy kịch bản ($_)"; exit 4 }
+    if (-not (DungKichBanVaTrinhDuyetThu)) { Loi 'Chưa khôi phục: còn kịch bản / Chrome thử chưa dừng được — đóng chúng rồi chạy lại -KhoiPhuc'; exit 4 }
+  }
   if (KhoiPhucTatCa $tt -tatCa:$dungBanSao) { exit 0 } else { exit 4 }
 }
 
@@ -338,7 +403,17 @@ $sanSang = $true
 if (-not $IpMayDich -or -not ($IpMayDich -as [ipaddress]) -or ($IpMayDich -as [ipaddress]).AddressFamily -ne 'InterNetwork') { Loi '-IpMayDich phải là IPv4 của Mac'; exit 1 }
 if ($IpMayDichV6 -and (($IpMayDichV6 -as [ipaddress]).AddressFamily -ne 'InterNetworkV6')) { Loi '-IpMayDichV6 phải là IPv6 của Mac'; exit 1 }
 if ($CongDns -ne 53) { Loi 'DNS bẫy phải ở cổng 53: bộ phân giải của Windows chỉ hỏi cổng 53, cổng khác thì truy vấn hệ thống không bao giờ tới bẫy'; exit 1 }
-if (Test-Path -LiteralPath $TepTrangThai) { Loi "Có buổi đo trước CHƯA khôi phục ($TepTrangThai). Chạy với -KhoiPhuc trước."; exit 1 }
+# Có buổi đo trước CHƯA khôi phục (tệp chính, hoặc BẢN SAO khi tệp chính đã mất)? Gọi trước kiểm tra VÀ lại SAU khi lấy khóa.
+function KiemConBuoiChuaKhoiPhuc {
+  if (Test-Path -LiteralPath $TepTrangThai) { Loi "Có buổi đo trước CHƯA khôi phục ($TepTrangThai). Chạy với -KhoiPhuc trước."; exit 1 }
+  foreach ($dir in (Get-ChildItem -LiteralPath $ThuMucSpike -Directory -Filter 'b2b-*' -ErrorAction SilentlyContinue)) {
+    $tepSao = Join-Path $dir.FullName 'trang-thai.json'
+    if (-not (Test-Path -LiteralPath $tepSao)) { continue }
+    $o = DocJsonAnToan $tepSao
+    if (-not $o -or $o.daKhoiPhuc -ne $true) { Loi "Có buổi đo trước CHƯA khôi phục ($tepSao). Chạy với -KhoiPhuc trước."; exit 1 }
+  }
+}
+KiemConBuoiChuaKhoiPhuc
 $admin = LaAdmin
 if ($admin) { Dat 'Đang chạy với quyền quản trị' } elseif (-not $ChiKiemTra) { Loi 'Buổi đo cần "Run as administrator" (hoặc dùng -ChiKiemTra để chỉ kiểm tra).'; exit 1 } else { ChuY 'Chưa có quyền quản trị (đủ cho -ChiKiemTra; buổi đo thật cần)' }
 foreach ($c in 'node', 'pktmon', 'auditpol', 'logman') { if (Get-Command $c -ErrorAction SilentlyContinue) { Dat "Có $c" } else { Loi "Thiếu $c"; $sanSang = $false } }
@@ -376,7 +451,9 @@ if ($HangXomV6Mac) {
 }
 if ($KichBan) {
   $kb = Join-Path $Goc $KichBan
-  if (-not ($KichBan -match '^(tools|spike)[\\/][A-Za-z0-9_\\/-]+\.js$') -or -not (Test-Path -LiteralPath $kb)) { Loi "-KichBan phải là tệp .js có thật trong tools\ hoặc spike\: $KichBan"; $sanSang = $false }
+  # Chỉ có MỘT kịch bản được phép: spike/thu-ranh-gioi.js — và nó LUÔN chạy ở quyền thường (không có đường chạy kịch bản bằng quyền
+  # quản trị). Không phải điểm nối lại (junction/liên kết).
+  if (-not ($KichBan -match '^spike[\\/]thu-ranh-gioi\.js$') -or -not (Test-Path -LiteralPath $kb) -or ((Get-Item -LiteralPath $kb).Attributes -band [IO.FileAttributes]::ReparsePoint)) { Loi "-KichBan chỉ nhận spike/thu-ranh-gioi.js: $KichBan"; $sanSang = $false }
   else { Dat "Kịch bản đo trình duyệt: $KichBan" }
 }
 $dsThamSoKb = @()
@@ -386,7 +463,8 @@ if ($ThamSoKichBan) {
   $saiTs = @($dsThamSoKb | Where-Object { $_ -notmatch '^--[a-z0-9-]+=[A-Za-z0-9,._-]+$' })
   if ($saiTs.Count) { Loi "-ThamSoKichBan có mục không hợp lệ: $($saiTs -join ' ')"; $sanSang = $false } else { Dat "Tham số kịch bản: $($dsThamSoKb -join ' ')" }
 }
-$laB4e = ($KichBan -replace '\\', '/') -eq 'spike/thu-ranh-gioi.js'
+# B4e nhận theo ĐƯỜNG DẪN THẬT đã chuẩn hóa (không theo chuỗi: "spike//thu-ranh-gioi.js" vẫn là cùng tệp).
+$laB4e = [bool]$KichBan   # -KichBan chỉ nhận spike/thu-ranh-gioi.js (kiểm ở trên)
 if ($admin) {
   $pkChay = PhienPktmonDangChay
   if ($pkChay -eq $true) { Loi 'pktmon đang ghi cho việc khác (phiên PktMon đang chạy) — không can thiệp'; $sanSang = $false }
@@ -410,6 +488,9 @@ if ($ChiKiemTra) {
   Write-Host 'KẾT QUẢ: CHƯA SẴN SÀNG — sửa các dòng [LỖI].' -ForegroundColor Red; exit 1
 }
 if (-not $sanSang) { Write-Host 'KẾT QUẢ: CHƯA SẴN SÀNG — sửa các dòng [LỖI], không đổi gì.' -ForegroundColor Red; exit 1 }
+$loiKhoa = LayKhoaBuoiDo
+if ($loiKhoa) { Loi "Không bắt đầu: $loiKhoa."; exit 1 }
+KiemConBuoiChuaKhoiPhuc   # lại, SAU khi giữ khóa (buổi khác có thể vừa thay đổi máy rồi bị ngắt)
 
 # ---------------------------------------------------------------- tệp trạng thái (TRƯỚC mọi thay đổi)
 $thoiDiem = (Get-Date).ToString('yyyyMMdd-HHmmss')
@@ -420,6 +501,8 @@ $tt = [ordered]@{
   buoc = [ordered]@{ dns = $false; kiemToan = $false; pktmon = $false }
   dnsGoc = (DocDns $card); kiemToanGoc = (DocKiemToan $thuMuc 'kiem-toan-goc.csv')
   pktmonSapBat = $false; pktmonNhanDienDuoc = $null; pktmonStatusCoTep = $null; pktmonDangDung = $false; pktmonDaDung = $false; bayPid = $null
+  # Danh tính tiến trình buổi đo: -KhoiPhuc từ chối khi tiến trình này còn sống (không khôi phục song song với buổi đang chạy).
+  pidBuoiDo = $PID; taoBuoiDo = "$((Get-Process -Id $PID).StartTime.ToFileTimeUtc())"
 }
 if ($HangXomV6Mac) {
   $tt.buoc.hangXom = $false
@@ -430,6 +513,7 @@ LuuTrangThai
 Dat "Đã lưu trạng thái gốc (kiểm toán WFP gốc = $($tt.kiemToanGoc)): $thuMuc"
 
 $bay = $null
+$choKichBan = $null   # B4e: giao ước đang mở với chương trình quyền thường (để hủy + chờ khi lỗi)
 $doXong = $false
 $tBatDau = $null
 try {
@@ -482,15 +566,62 @@ try {
          "--cong-http=$CongHttp", "--cong-https=$CongHttps", "--cong-stun=$CongStun", "--cong-dns=$CongDns", "--cong-quic=$CongQuic",
          "--ke-khai=$(Join-Path $thuMuc 'doi-chung.json')")
   if ($IpMayDichV6) { $a += "--may-dich-v6=$IpMayDichV6" }
-  & node @a
-  if ($LASTEXITCODE -ne 0) { throw 'doi-chung.js lỗi' }
+  # Chạy qua Start-Process để biết PID: bộ chấm B4e nhận ra lưu lượng (cố ý đi thẳng) của tiến trình này là NGOÀI PHIÊN.
+  $pDc = Start-Process -FilePath 'node' -ArgumentList ($a | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -NoNewWindow -PassThru -Wait
+  $script:pidDoiChung = $pDc.Id
+  $script:doiDoiChung = @([long]([DateTimeOffset]$pDc.StartTime).ToUnixTimeMilliseconds(), [long]([DateTimeOffset]$pDc.ExitTime).ToUnixTimeMilliseconds())
+  if ($pDc.ExitCode -ne 0) { throw 'doi-chung.js lỗi' }
   if ($KichBan) {
     Muc "Kịch bản đo trình duyệt ($KichBan)"
     $a = @($KichBan, "--thu-muc=$thuMuc", "--may-dich=$IpMayDich")
     if ($IpMayDichV6) { $a += "--may-dich-v6=$IpMayDichV6" }
     $a += $dsThamSoKb
-    & node @a
-    if ($LASTEXITCODE -ne 0) { throw "kịch bản $KichBan lỗi (mã $LASTEXITCODE)" }
+    if ($laB4e) {
+      # B4e: trình duyệt PHẢI chạy ở quyền thường (Chrome chạy bằng quyền quản trị tự mở lại ở quyền thường rồi thoát — ra ngoài
+      # Job và kênh CDP; gặp 19/11/2026). Giao ước tệp với tools/test-net/chay-kich-ban-ngoai.js (quyền thường), gắn MÃ PHIÊN ngẫu
+      # nhiên: cho-kich-ban.json (buổi đo ghi) → kich-ban-nhan.json (chương trình nhận việc, độc quyền) → kich-ban-song.json (báo
+      # sống mỗi 5 giây) → kich-ban-xong.json (mã phiên + mã thoát). Lỗi/Ctrl+C/quá giờ: ghi huy-kich-ban.json, chờ kịch bản dừng
+      # có dọn dẹp (tối đa 3 phút) rồi mới khôi phục.
+      $tepCho = Join-Path $thuMuc 'cho-kich-ban.json'; $tepXong = Join-Path $thuMuc 'kich-ban-xong.json'
+      $tepNhan = Join-Path $thuMuc 'kich-ban-nhan.json'; $tepSong = Join-Path $thuMuc 'kich-ban-song.json'
+      foreach ($t in $tepXong, $tepNhan, $tepSong, (Join-Path $thuMuc 'huy-kich-ban.json')) { if (Test-Path -LiteralPath $t) { throw "thư mục buổi đo đã có tệp giao ước cũ: $t" } }
+      $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $byte = New-Object byte[] 32; $rng.GetBytes($byte); $phien = -join ($byte | ForEach-Object { '{0:x2}' -f $_ })
+      $choKichBan = @{ phien = $phien; thuMuc = $thuMuc }
+      GhiNguyenTu $tepCho ([ordered]@{ phien = $phien; mayDich = $IpMayDich; mayDichV6 = $(if ($IpMayDichV6) { $IpMayDichV6 } else { $null }); thamSo = @($dsThamSoKb) })
+      ChuY 'Chờ kịch bản trình duyệt chạy ở QUYỀN THƯỜNG: node tools/test-net/chay-kich-ban-ngoai.js (Claude chạy) — nhận việc trong 10 phút, tối đa 3 giờ'
+      $tCho = Get-Date; $han = $tCho.AddHours(3); $tNhan = $null
+      while (-not (Test-Path -LiteralPath $tepXong)) {
+        $now = Get-Date
+        if ($now -gt $han) { throw 'hết 3 giờ chờ kịch bản quyền thường' }
+        if (-not $tNhan -and (Test-Path -LiteralPath $tepNhan)) {
+          $nh = DocJsonAnToan $tepNhan
+          if (-not $nh -or $nh.phien -ne $phien) { throw 'kich-ban-nhan.json không khớp mã phiên' }
+          $tNhan = $now; Dat "Chương trình quyền thường đã nhận kịch bản (PID $($nh.pid))"
+        }
+        if (-not $tNhan -and $now -gt $tCho.AddMinutes(10)) { throw 'không có chương trình quyền thường nào nhận kịch bản trong 10 phút' }
+        if ($tNhan -and $now -gt $tNhan.AddSeconds(60)) {
+          $song = Get-Item -LiteralPath $tepSong -ErrorAction SilentlyContinue
+          if (-not $song -or $song.LastWriteTime -lt $now.AddSeconds(-60)) { throw 'chương trình quyền thường ngừng báo sống quá 60 giây' }
+        }
+        Start-Sleep -Seconds 2
+      }
+      $nh = DocJsonAnToan $tepNhan
+      if (-not $nh -or $nh.phien -ne $phien) { throw 'kich-ban-nhan.json thiếu hoặc sai mã phiên' }
+      $kq = DocJsonAnToan $tepXong
+      if (-not $kq -or $kq.phien -ne $phien -or -not (($kq.maThoat -is [int]) -or ($kq.maThoat -is [long]))) { throw 'kich-ban-xong.json không hợp lệ hoặc sai mã phiên' }
+      $choKichBan = $null
+      if ($kq.maThoat -ne 0) { throw "kịch bản $KichBan lỗi (mã $($kq.maThoat))" }
+      # Bằng chứng gắn với buổi này: kê khai mang đúng mã phiên, đã xong, đúng loại proxy và họ địa chỉ đã yêu cầu.
+      $kk = DocJsonAnToan (Join-Path $thuMuc 'ke-khai-b4.json')
+      $muon = @{}; foreach ($x in $dsThamSoKb) { if ($x -match '^--([a-z0-9-]+)=(.*)$') { $muon[$Matches[1]] = $Matches[2] } }
+      if (-not $kk -or $kk.phien -ne $phien -or -not $kk.xong -or $kk.loai -ne $muon['loai'] -or $kk.ho -ne $(if ($muon['ho']) { $muon['ho'] } else { 'v4' })) { throw 'kê khai B4e không khớp buổi đo (mã phiên / loại proxy / họ địa chỉ)' }
+      Dat 'Kịch bản trình duyệt (quyền thường) xong — kê khai khớp mã phiên'
+      # TRƯỚC khi ngừng ghi gói tin: đóng giao ước và xác nhận không còn kịch bản / Chrome thử nào. Còn sót (phải dừng) = có thể có
+      # lưu lượng sau lúc chốt khoảng đo ⇒ buổi đo không tính.
+      [IO.File]::WriteAllText((Join-Path $thuMuc 'huy-kich-ban.json'), '{"ketThuc":true}', $Utf8)
+      if (-not (DungKichBanVaTrinhDuyetThu)) { throw 'không dừng được kịch bản / Chrome thử còn chạy sau khi kịch bản báo xong' }
+      if ($script:daPhaiDung) { throw 'còn kịch bản / Chrome thử chạy SAU khi kịch bản báo xong (đã dừng) — buổi đo không tính' }
+    } else { throw 'kịch bản chỉ chạy được qua giao ước quyền thường' }
   }
   Start-Sleep -Seconds 3
   $tKetThuc = Get-Date
@@ -521,14 +652,36 @@ try {
   # là đã mất sự kiện WFP của đầu buổi (bộ chấm B4e coi là CHƯA CHỨNG MINH).
   $cuNhat = Get-WinEvent -LogName Security -MaxEvents 1 -Oldest -ErrorAction SilentlyContinue
   $msCuNhat = if ($cuNhat) { [long]([DateTimeOffset]$cuNhat.TimeCreated).ToUnixTimeMilliseconds() } else { $null }
-  [IO.File]::WriteAllText((Join-Path $thuMuc 'wfp-meta.json'), (ConvertTo-Json ([ordered]@{ suKienCuNhat = $msCuNhat; batDau = [long]([DateTimeOffset]$tBatDau).ToUnixTimeMilliseconds(); ketThuc = [long]([DateTimeOffset]$tKetThuc).ToUnixTimeMilliseconds() })), $Utf8)
+  [IO.File]::WriteAllText((Join-Path $thuMuc 'wfp-meta.json'), (ConvertTo-Json ([ordered]@{ suKienCuNhat = $msCuNhat; batDau = [long]([DateTimeOffset]$tBatDau).ToUnixTimeMilliseconds(); ketThuc = [long]([DateTimeOffset]$tKetThuc).ToUnixTimeMilliseconds(); pidDoiChung = $script:pidDoiChung; doiDoiChung = $script:doiDoiChung })), $Utf8)
   if ($null -eq $msCuNhat -or $cuNhat.TimeCreated -gt $tBatDau.AddSeconds(-5)) { ChuY 'Nhật ký Security đã ghi đè sự kiện của đầu buổi đo — thiếu WFP (buổi đo nên ngắn hơn)' }
   $doXong = $true
 } catch {
   Loi "Buổi đo dừng: $_"
 } finally {
+  if ($choKichBan) {
+    # Buổi đo dừng khi kịch bản quyền thường có thể đang chạy: yêu cầu nó dừng CÓ DỌN DẸP, chờ tối đa 3 phút, rồi mới khôi phục.
+    try {
+      $tepHuy = Join-Path $choKichBan.thuMuc 'huy-kich-ban.json'; $tepXong = Join-Path $choKichBan.thuMuc 'kich-ban-xong.json'
+      GhiNguyenTu $tepHuy ([ordered]@{ phien = $choKichBan.phien })
+      $hanHuy = (Get-Date).AddMinutes(3)
+      while (-not (Test-Path -LiteralPath $tepXong) -and (Test-Path -LiteralPath (Join-Path $choKichBan.thuMuc 'kich-ban-nhan.json')) -and (Get-Date) -lt $hanHuy) { Start-Sleep -Seconds 2 }
+      if ((Test-Path -LiteralPath (Join-Path $choKichBan.thuMuc 'kich-ban-nhan.json')) -and -not (Test-Path -LiteralPath $tepXong)) { Loi 'Kịch bản quyền thường chưa xác nhận đã dừng — kiểm tay cửa sổ Chrome thử còn mở' }
+      else { Dat 'Kịch bản quyền thường đã dừng (hoặc chưa từng nhận việc)' }
+    } catch { Loi "hủy kịch bản quyền thường: $_" }
+  }
+  $dungDuoc = $true
+  if ($laB4e) {
+    # Cả khi kịch bản báo xong: không được khôi phục khi còn kịch bản / Chrome thử chạy (đối chứng có đường đi thẳng).
+    # Đóng giao ước (tệp hủy) để không chương trình nào nhận việc muộn; ghi không được ⇒ KHÔNG khôi phục.
+    $huyOk = $true
+    if (Test-Path -LiteralPath (Join-Path $thuMuc 'cho-kich-ban.json')) {
+      try { if (-not (Test-Path -LiteralPath (Join-Path $thuMuc 'huy-kich-ban.json'))) { [IO.File]::WriteAllText((Join-Path $thuMuc 'huy-kich-ban.json'), '{"ketThuc":true}', $Utf8) } }
+      catch { Loi "không ghi được yêu cầu hủy kịch bản: $_"; $huyOk = $false }
+    }
+    $dungDuoc = $huyOk -and (DungKichBanVaTrinhDuyetThu)
+  }
   if ($bay -and -not $bay.HasExited) { Stop-Process -Id $bay.Id -Force -ErrorAction SilentlyContinue }
-  $khoiPhucOk = KhoiPhucTatCa $tt
+  if ($dungDuoc) { $khoiPhucOk = KhoiPhucTatCa $tt } else { Loi 'CHƯA khôi phục vì còn kịch bản / Chrome thử chưa dừng được — đóng chúng rồi chạy -KhoiPhuc'; $khoiPhucOk = $false }
 }
 if (-not $khoiPhucOk) { exit 4 }
 if (-not $doXong) { Write-Host 'Buổi đo KHÔNG hoàn tất (thiết lập đã khôi phục). Xem dòng [LỖI] ở trên.' -ForegroundColor Red; exit 1 }
