@@ -1,5 +1,33 @@
 # Kết quả kiểm tra
 
+## Lượt 17 — 20/11/2026 (M2 B4e: đo lại buổi 1 — proxy HTTP, chặng IPv4; sửa công cụ đo theo kết quả)
+
+Buổi b2b-20261120-071403 (Parsec dừng hẳn, Chrome thật và OneDrive tắt). Kịch bản 34 bản ghi, khôi phục máy đạt. Chấm lần đầu thiếu
+nhật ký Mac (Mac không trả lời cổng điều khiển) — chấm lại sau khi Mac trả lời.
+
+| Kết quả chấm lại (bộ chấm đã sửa) | |
+|---|---|
+| ĐẠT | S2 (WebRTC), S3, S4, S5, S6, S7, S8, S9, S10, S13 |
+| Chưa chứng minh | S1 (NetBIOS tới bộ phát Wi-Fi, kết nối tới máy chủ Claude không quy được), S11 và S12 (Wi-Fi máy Windows rớt/nối lại, đổi địa chỉ IPv6 nhiều lần) |
+| Không đạt (do công cụ, không phải rò) | S14b: Mac ngừng trả lời ở pha cài worker; bản kê khai cũ chấm sai khoảng — kịch bản mới ghi "chưa đo được" |
+
+Không thấy rò thật nào của trình duyệt thử. Nguyên nhân các ca hỏng: bộ chấm gán nhầm (S11: DNS "www.google.com" của tiến trình khác qua
+svchost — Chromium thử không có tác vụ tra tên nào; S13: trình duyệt đối chứng S12d đang thoát) và mạng chập chờn (S12, S14b).
+
+Sửa (đã duyệt "Duyệt, sửa rồi đo"): (1) rò DNS theo tên chỉ khi net-log Chromium có tác vụ tra tên (đếm ngược, chỉ với bản CfT đã kiểm
+danh mục 158.0.8127.36); (2) đối chứng của lượt khác là ngoài phiên theo đúng PID + khoảng sống chính xác, không chồng lên lượt đang chấm;
+(3) S14b hỏng ở pha cài ⇒ bản ghi không có khoảng đo; (4) kịch bản theo dõi mạng (đổi địa chỉ, Mac không trả lời) ⇒ lượt trùng là chưa
+chứng minh; địa chỉ nguồn WFP gộp vào IP thật. Thêm: đọc DNS qua TCP trong pcapng; tên DNS từ bẫy Mac (chỉ khi không có lần kết nối khác
+cùng IP + cổng nguồn trong 30 s); tên thử qua bất kỳ tiến trình nào (trừ PID đối chứng đã biết) là rò; DNS tên thường ở máy đích chỉ bỏ
+qua khi quy được cho svchost/ứng dụng ngoài phiên.
+
+Kiểm tra: `npm test` node 152/152, Electron 66/66, trình quản lý 36/36; `check:electron-sqlite` đạt. Codex lượt 28–32 (chỉ đọc): 28–31
+có phát hiện Nghiêm trọng/Quan trọng, đều đã sửa và thêm kiểm thử; lượt 32 không còn lỗi mới, chỉ còn rủi ro chấp nhận:
+- PID + cùng bộ 5 (cùng cổng nguồn) dùng lại trong 5 phút sau khi tiến trình đối chứng đầu buổi thoát, đồng thời mất SYN trong bản ghi gói.
+- DNS tên thường do svchost gửi được bỏ qua: không chứng minh được ai yêu cầu; dựa vào net-log (Chromium thử không có tác vụ tra tên).
+- Tính đầy đủ của net-log về tác vụ tra tên chỉ kiểm bằng thực nghiệm trên CfT 158.0.8127.36 (cấu hình thật 0, đối chứng hàng trăm).
+- Theo dõi mạng lấy mẫu 2 giây: sự cố ngắn hơn có thể không được ghi.
+
 ## Lượt 16 — 19/11/2026 (M2 B4e: buổi đo thật đầu tiên — proxy HTTP, chặng IPv4)
 
 **Phát hiện RÒ THẬT — S2 (WebRTC), cấu hình thật** (cầu + Job + cờ ranh giới, cấu hình proxy đọc lại từ net-log đúng "chỉ cầu"):

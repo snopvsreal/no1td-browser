@@ -8,7 +8,8 @@ const assert = require('node:assert/strict');
 const { docNetLog, tomTat, yeuCauTheoMa } = require('../../tools/test-net/lib/net-log');
 
 const LOAI = { PROXY_CONFIG_CHANGED: 1, URL_REQUEST_START_JOB: 2, HTTP_STREAM_JOB_CONTROLLER_BOUND: 3, PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST: 4,
-  HTTP_STREAM_JOB_CONTROLLER_PROXY_SERVER_RESOLVED: 5, TCP_CONNECT_ATTEMPT: 6, UDP_CONNECT: 7, HOST_RESOLVER_MANAGER_REQUEST: 8 };
+  HTTP_STREAM_JOB_CONTROLLER_PROXY_SERVER_RESOLVED: 5, TCP_CONNECT_ATTEMPT: 6, UDP_CONNECT: 7, HOST_RESOLVER_MANAGER_REQUEST: 8,
+  HOST_RESOLVER_SYSTEM_TASK: 9, HOST_RESOLVER_DNS_TASK: 10, DNS_TRANSACTION: 11, HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK: 12, HOST_RESOLVER_MANAGER_JOB: 13 };
 const NGUON = { NONE: 0, URL_REQUEST: 1, HTTP_STREAM_JOB_CONTROLLER: 32, SOCKET: 10, UDP_SOCKET: 11, NETWORK_QUALITY_ESTIMATOR: 12 };
 const OFFSET = 1795044827104;
 const CAU = 41234;
@@ -87,4 +88,23 @@ test('net-log: tệp cụt (trình duyệt bị dừng) — đọc từng dòng,
   assert.equal(docNetLog(offHong).hopLe, false, 'timeTickOffset null');
   assert.equal(docNetLog('khong phai json').hopLe, false);
   assert.equal(docNetLog('{"constants":{},\n"events": [\n').hopLe, false);
+});
+
+test('net-log: đếm tác vụ tra tên NGƯỢC — chỉ bỏ loại vô hại; loại tra tên khác và loại lạ đều tính; thiếu danh mục ⇒ không biết', () => {
+  const yc = (t) => ({ type: LOAI.HOST_RESOLVER_MANAGER_REQUEST, source: { id: 50, type: NGUON.NONE }, phase: 1, time: String(t), params: { host: 'https://www.google.com' } });
+  const ip6 = { type: LOAI.HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK, source: { id: 50, type: NGUON.NONE }, phase: 0, time: '301', params: {} };
+  assert.equal(tomTat(docNetLog(dung([yc(300), ip6])), { congCau: CAU }).tacVuTraTen, 0);
+  const job = { type: LOAI.HOST_RESOLVER_MANAGER_JOB, source: { id: 51, type: NGUON.NONE }, phase: 1, time: '302', params: {} };
+  assert.equal(tomTat(docNetLog(dung([yc(300), job])), { congCau: CAU }).tacVuTraTen, 1, 'job tra tên: tính');
+  const la = { type: 999, source: { id: 52, type: NGUON.NONE }, phase: 0, time: '303', params: {} };
+  assert.equal(tomTat(docNetLog(dung([yc(300), la])), { congCau: CAU }).tacVuTraTen, 1, 'loại sự kiện lạ: tính');
+  const thieu = dung([yc(300)]).replace('"HOST_RESOLVER_SYSTEM_TASK":9,', '');
+  assert.equal(tomTat(docNetLog(thieu), { congCau: CAU }).tacVuTraTen, undefined, 'danh mục thiếu loại tra tên: không đếm được');
+});
+
+test('net-log: bộ đếm tra tên chỉ dùng với phiên bản Chromium đã kiểm danh mục — phiên bản khác ⇒ không đếm (nghiêm)', () => {
+  const yc = { type: LOAI.HOST_RESOLVER_MANAGER_REQUEST, source: { id: 50, type: NGUON.NONE }, phase: 1, time: '300', params: { host: 'https://www.google.com' } };
+  assert.equal(tomTat(docNetLog(dung([yc])), { congCau: CAU }).tacVuTraTen, 0);
+  const khac = dung([yc]).replace('"version":"158.0.8127.36"', '"version":"159.0.1.1"');
+  assert.equal(tomTat(docNetLog(khac), { congCau: CAU }).tacVuTraTen, undefined);
 });

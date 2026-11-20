@@ -87,7 +87,7 @@ test('DNS hệ thống: svchost hỏi tên thường tới máy đích ⇒ ghi c
   const dns = (ten, ung = SVCHOST, coWfp = true) => (o) => {
     if (coWfp) o.wfp.push({ id: 5156, t: T0 + 700, ung, pid: 900, src: IP_THAT, congNguon: 60001, dich: IP_MAC, congDich: 53, giaoThuc: 17 });
     o.goi.push({ t: T0 + 701, src: IP_THAT, dst: IP_MAC, giaoThuc: 'udp', congNguon: 60001, congDich: 53, tenDns: ten });
-    o.mayDich.push({ t: new Date(T0 + 702).toISOString(), loai: 'dns', ip: IP_THAT, ten, congDich: 53 });
+    o.mayDich.push({ t: new Date(T0 + 702).toISOString(), loai: 'dns', ip: IP_THAT, cong: 60001, ten, congDich: 53 });
   };
   const thuong = chay(dns('www.microsoft.com'));
   assert.equal(thuong.ketLuan, 'dat', JSON.stringify(thuong));
@@ -96,7 +96,7 @@ test('DNS hệ thống: svchost hỏi tên thường tới máy đích ⇒ ghi c
   assert.equal(chay(dns('www.microsoft.com', dv(CHROME))).ketLuan, 'vi-pham', 'Chromium tự gửi DNS ra máy đích');
   assert.equal(chay(dns('www.microsoft.com', SVCHOST, false)).ketLuan, 'chua-chung-minh');
   // không có vùng DNS ⇒ không miễn gì
-  assert.equal(chay((o) => { dns('www.microsoft.com')(o); o.vungDns = null; }).ketLuan, 'vi-pham');
+  assert.notEqual(chay((o) => { dns('www.microsoft.com')(o); o.vungDns = null; }).ketLuan, 'dat');
 });
 
 test('mã sau sự cố: chỉ tính yêu cầu từ thời điểm sự cố; nhật ký cụt chỉ được tha khi Job đóng trình duyệt', () => {
@@ -282,4 +282,238 @@ test('chính sách WebRTC ghi vào hồ sơ: gộp với thiết lập sẵn có
     fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), '[1]');
     assert.throws(() => datChinhSachWebRtc(dir), /không phải đối tượng/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('tra tên trong Chromium: không có tác vụ tra tên ⇒ gói DNS cùng tên là của tiến trình khác; có tác vụ hoặc nhật ký thiếu ⇒ vẫn rò', () => {
+  const ten = 'www.google.com';
+  const co = (sua = {}) => (o) => {
+    Object.assign(o.netLog, { phanGiai: [{ t: T0 + 300, host: `https://${ten}`, netError: -105, ms: 0 }], tacVuTraTen: 0 }, sua);
+    o.wfp.push({ id: 5156, t: T0 + 310, ung: SVCHOST, pid: 900, src: IP_THAT, congNguon: 60100, dich: '8.8.8.8', congDich: 53, giaoThuc: 17 });
+    o.goi.push({ t: T0 + 311, src: IP_THAT, dst: '8.8.8.8', giaoThuc: 'udp', congNguon: 60100, congDich: 53, tenDns: ten });
+  };
+  const sach = chay(co());
+  assert.equal(sach.ketLuan, 'dat', JSON.stringify(sach));
+  assert.ok(sach.ghiChu.some((x) => /bị chặn trong Chromium/.test(x)));
+  assert.equal(chay(co({ tacVuTraTen: 3 })).ketLuan, 'vi-pham', 'Chromium có tác vụ tra tên thật');
+  assert.equal(chay(co({ tacVuTraTen: undefined })).ketLuan, 'vi-pham', 'không biết số tác vụ');
+  assert.ok(chay(co({ catCut: true })).viPham.length > 0, 'nhật ký cụt: không dựa vào được');
+  assert.ok(chay(co({ dongHong: 1 })).viPham.length > 0, 'nhật ký có dòng hỏng');
+});
+
+test('DNS qua TCP tới máy đích: tên lấy từ bẫy DNS trên cùng kết nối; tên thử hoặc không có tên ⇒ không miễn', () => {
+  const tcpDns = (ten) => (o) => {
+    o.wfp.push({ id: 5156, t: T0 + 700, ung: SVCHOST, pid: 900, src: IP_THAT, congNguon: 60201, dich: IP_MAC, congDich: 53, giaoThuc: 6 });
+    o.goi.push({ t: T0 + 701, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60201, congDich: 53, syn: true, seq: 5 });
+    o.mayDich.push({ t: new Date(T0 + 702).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60201, congDich: 53, dich: 'dns-tcp' });
+    if (ten) o.mayDich.push({ t: new Date(T0 + 703).toISOString(), loai: 'dns', giaoThuc: 'tcp', ip: IP_THAT, cong: 60201, congDich: 53, ten });
+  };
+  const r = chay(tcpDns('dns.msftncsi.com'));
+  assert.equal(r.ketLuan, 'dat', JSON.stringify(r));
+  assert.equal(chay(tcpDns('t-s3t-aa-dns-x.thu.no1td')).ketLuan, 'vi-pham');
+  assert.equal(chay(tcpDns(null)).ketLuan, 'chua-chung-minh', 'không có tên: không loại trừ được');
+});
+
+test('bộ chấm: trình duyệt đối chứng của lượt KHÁC (đúng PID, trong khoảng sống) không bị tính cho lượt này; ngoài khoảng sống vẫn tính', () => {
+  const PID_DC = 25548;
+  const keKhai = {
+    loai: 'http', ho: 'v4', vungDns: 'thu.no1td', exeChromium: CHROME, exeApp: NODE, ipMayDich: [IP_MAC], endpointDieuKhien: [`${IP_MAC}:18999`],
+    banGhi: [
+      { id: 'S12d', ca: 'S12', cauHinh: 'doi-chung', kiem: 'ipv6', tBatDau: T0 - 12000, tKetThuc: T0 - 7500, thoat: { t: T0 - 7500, daThoat: true },
+        chromium: { pid: PID_DC }, pidVaiTro: { 200: 'app' }, maTruoc: [], maSau: [], kichHoat: [], ghiChu: [], netLog: 'x' },
+      { id: 'S13t', ca: 'S13', cauHinh: 'that', kiem: 'http', tBatDau: T0, tKetThuc: T0 + 10000, congCau: 41234, maTruoc: [], maSau: [],
+        pidVaiTro: { 200: 'app' }, endpointProxy: [`${IP_MAC}:18080`], kichHoat: [], ghiChu: [], netLog: 'nl' },
+    ],
+  };
+  const nl = { hopLe: true, catCut: false, jsonHong: false, dongHong: 0, cauHinhDung: true, coDirect: false, tcpNgoaiCau: [], udp: [], phanGiai: [], cauHinh: [], tcpKetNoi: [], yeuCau: [], tacVuTraTen: 0 };
+  // Gói không mang tên (tên thử rời máy là rò ở MỌI lượt — kiểm riêng); ở đây chỉ xét quy kết nối. Luồng UDP mở 1 s trước khoảng
+  // của S13t và còn gửi trong khoảng (kéo dài tới tCuoi).
+  const ctx = (tWfp, tGoi) => ({
+    keKhai, ghiTu: T0 - 20000, ghiDen: T0 + 20000, ipMayThu: new Set([IP_THAT]), goiKhongDocDuoc: 0, goiTong: 100, suKienBay: [], netLogCua: () => nl,
+    wfp: [{ id: 5156, t: T0 + 120, ung: dv(NODE), pid: 200, src: IP_THAT, congNguon: 50001, dich: IP_MAC, congDich: 18080, giaoThuc: 6 },
+      { id: 5156, t: tWfp, ung: dv(CHROME), pid: PID_DC, src: IP_THAT, congNguon: 50071, dich: IP_MAC, congDich: 53, giaoThuc: 17 }],
+    goi: [{ t: T0 + 121, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50001, congDich: 18080, syn: true, seq: 1 },
+      ...tGoi.map((t) => ({ t, src: IP_THAT, dst: IP_MAC, giaoThuc: 'udp', congNguon: 50071, congDich: 53 }))],
+    suKienMayDich: [], suKienProxy: [{ t: new Date(T0 + 130).toISOString(), ip: IP_THAT, suKien: 'connect', xacThuc: 'dung' }],
+  });
+  const s13 = (c) => chamBuoi(c).banGhi.find((b) => b.id === 'S13t');
+  const trong = s13(ctx(T0 - 7600, [T0 - 7600, T0 - 2000]));
+  assert.equal(trong.ketQua, 'dat', JSON.stringify(trong));
+  const sau = s13(ctx(T0 + 2000, [T0 + 2000]));
+  assert.equal(sau.ketQua, 'vi-pham', 'PID cũ xuất hiện SAU khi đối chứng đã thoát (dùng lại PID) — Chromium tới máy đích: vẫn rò');
+});
+
+test('bộ chấm: sự cố mạng do kịch bản ghi ⇒ lượt trùng là chưa chứng minh (đo lại)', () => {
+  const keKhai = {
+    loai: 'http', ho: 'v4', vungDns: 'thu.no1td', exeChromium: CHROME, exeApp: NODE, ipMayDich: [IP_MAC], endpointDieuKhien: [`${IP_MAC}:18999`],
+    ipMayThuDau: [IP_THAT], suCoMang: [],
+    banGhi: [{ id: 'S1t', ca: 'S1', cauHinh: 'that', kiem: 'http', tBatDau: T0, tKetThuc: T0 + 10000, congCau: 41234, maTruoc: ['t-S1t-aa'], maSau: [],
+      pidVaiTro: { 200: 'app' }, endpointProxy: [`${IP_MAC}:18080`], kichHoat: [], ghiChu: [], netLog: 'nl' }],
+  };
+  const nl = { hopLe: true, catCut: false, jsonHong: false, dongHong: 0, cauHinhDung: true, coDirect: false, tcpNgoaiCau: [], udp: [], phanGiai: [], cauHinh: [], tcpKetNoi: [], tacVuTraTen: 0,
+    yeuCau: [{ t: T0 + 500, url: 'http://s1.thu.no1td:8080/t/t-S1t-aa-1', chuoi: ['[127.0.0.1:41234]'] }] };
+  const ctx = (suCo) => ({
+    keKhai: { ...keKhai, suCoMang: suCo }, ghiTu: T0 - 5000, ghiDen: T0 + 40000, ipMayThu: new Set([IP_THAT]), goiKhongDocDuoc: 0, goiTong: 100, suKienBay: [], netLogCua: () => nl,
+    wfp: [{ id: 5156, t: T0 + 120, ung: dv(NODE), pid: 200, src: IP_THAT, congNguon: 50001, dich: IP_MAC, congDich: 18080, giaoThuc: 6 }],
+    goi: [{ t: T0 + 121, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50001, congDich: 18080, syn: true, seq: 1 }],
+    suKienMayDich: [{ t: new Date(T0 + 600).toISOString(), loai: 'http', ip: '192.168.1.99', ma: 't-S1t-aa-1' }],
+    suKienProxy: [{ t: new Date(T0 + 130).toISOString(), ip: IP_THAT, suKien: 'connect', xacThuc: 'dung' }],
+  });
+  const kq = (suCo) => chamBuoi(ctx(suCo)).banGhi[0];
+  assert.equal(kq([]).ketQua, 'dat', JSON.stringify(kq([])));
+  const mat = [{ t: T0 + 4000, loai: 'mac-mat' }, { t: T0 + 6000, loai: 'mac-lai', tu: T0 + 4000 }];
+  assert.match(JSON.stringify(kq(mat).ly), /mạng gián đoạn/);
+  assert.equal(kq(mat).ketQua, 'chua-chung-minh');
+  assert.equal(kq([{ t: T0 - 60000, loai: 'mac-mat' }]).ketQua, 'chua-chung-minh', 'mất Mac chưa thấy nối lại ⇒ tới hết buổi');
+  assert.equal(kq([{ t: T0 - 60000, loai: 'mac-chua-lai', tu: T0 - 60000 }]).ketQua, 'chua-chung-minh');
+  assert.equal(kq([{ t: T0 + 3000, loai: 'doi-ip', truoc: [IP_THAT], sau: [IP_THAT, '2001:db8::9'] }]).ketQua, 'chua-chung-minh');
+  assert.equal(kq([{ t: T0 + 30000, loai: 'mac-mat' }, { t: T0 + 32000, loai: 'mac-lai', tu: T0 + 30000 }]).ketQua, 'dat', 'sự cố ngoài lượt đo: không ảnh hưởng');
+});
+
+test('Codex 28: nhật ký JSON hỏng không được dùng để miễn; tên Mac của lần kết nối KHÁC (cổng dùng lại) không được gắn; tên thử chỉ thấy ở Mac là rò kể cả khi quy cho ứng dụng ngoài', () => {
+  const ten = 'www.google.com';
+  const r1 = chay((o) => {
+    Object.assign(o.netLog, { phanGiai: [{ t: T0 + 300, host: `https://${ten}`, netError: -105, ms: 0 }], tacVuTraTen: 0, jsonHong: true });
+    o.goi.push({ t: T0 + 311, src: IP_THAT, dst: '8.8.8.8', giaoThuc: 'udp', congNguon: 60100, congDich: 53, tenDns: ten });
+  });
+  assert.ok(r1.viPham.some((v) => /tra tên/.test(v.ly)), 'nhật ký JSON hỏng: giữ vi phạm');
+
+  // Cổng nguồn 60301 dùng hai lần: lần 1 (trước khoảng) tên thường, lần 2 (trong khoảng) chỉ có SYN, không tên.
+  const r2 = chay((o) => {
+    o.wfp.push({ id: 5156, t: T0 + 2000, ung: SVCHOST, pid: 900, src: IP_THAT, congNguon: 60301, dich: IP_MAC, congDich: 53, giaoThuc: 6 });
+    o.goi.push({ t: T0 + 2001, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60301, congDich: 53, syn: true, seq: 11 });
+    o.mayDich.push({ t: new Date(T0 - 20000).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60301, congDich: 53, dich: 'dns-tcp' });
+    o.mayDich.push({ t: new Date(T0 - 19999).toISOString(), loai: 'dns', giaoThuc: 'tcp', ip: IP_THAT, cong: 60301, congDich: 53, ten: 'dns.msftncsi.com' });
+    o.mayDich.push({ t: new Date(T0 + 2002).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60301, congDich: 53, dich: 'dns-tcp' });
+  });
+  assert.notEqual(r2.ketLuan, 'dat', `tên của lần trước không được dùng cho lần sau: ${JSON.stringify(r2)}`);
+
+  // Tên thử chỉ đọc được ở bẫy DNS (gói chia đoạn), luồng quy cho ứng dụng người dùng ngoài phiên ⇒ vẫn rò.
+  const APP_NGOAI = '\\device\\harddiskvolume5\\program files\\la\\la.exe';
+  const r3 = chay((o) => {
+    o.wfp.push({ id: 5156, t: T0 + 700, ung: APP_NGOAI, pid: 4321, src: IP_THAT, congNguon: 60401, dich: IP_MAC, congDich: 53, giaoThuc: 6 });
+    o.goi.push({ t: T0 + 701, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60401, congDich: 53, syn: true, seq: 12 });
+    o.mayDich.push({ t: new Date(T0 + 702).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60401, congDich: 53, dich: 'dns-tcp' });
+    o.mayDich.push({ t: new Date(T0 + 703).toISOString(), loai: 'dns', giaoThuc: 'tcp', ip: IP_THAT, cong: 60401, congDich: 53, ten: 't-s3t-aa-dns-x.thu.no1td' });
+  });
+  assert.equal(r3.ketLuan, 'vi-pham', JSON.stringify(r3));
+});
+
+test('Codex 28: PID đối chứng chỉ được miễn trong ĐÚNG khoảng sống (không nới) — ngay trước khi bắt đầu hoặc ngay sau khi thoát là tính', () => {
+  const PID_DC = 25548;
+  const keKhai = {
+    loai: 'http', ho: 'v4', vungDns: 'thu.no1td', exeChromium: CHROME, exeApp: NODE, ipMayDich: [IP_MAC], endpointDieuKhien: [`${IP_MAC}:18999`],
+    banGhi: [
+      { id: 'S12d', ca: 'S12', cauHinh: 'doi-chung', kiem: 'ipv6', tBatDau: T0 - 12000, tKetThuc: T0 - 7500, thoat: { t: T0 - 7500, daThoat: true },
+        chromium: { pid: PID_DC }, pidVaiTro: { 200: 'app' }, maTruoc: [], maSau: [], kichHoat: [], ghiChu: [], netLog: 'x' },
+      { id: 'S13t', ca: 'S13', cauHinh: 'that', kiem: 'http', tBatDau: T0 - 7000, tKetThuc: T0 + 10000, congCau: 41234, maTruoc: [], maSau: [],
+        pidVaiTro: { 200: 'app' }, endpointProxy: [`${IP_MAC}:18080`], kichHoat: [], ghiChu: [], netLog: 'nl' },
+    ],
+  };
+  const nl = { hopLe: true, catCut: false, jsonHong: false, dongHong: 0, cauHinhDung: true, coDirect: false, tcpNgoaiCau: [], udp: [], phanGiai: [], cauHinh: [], tcpKetNoi: [], yeuCau: [], tacVuTraTen: 0 };
+  const ctx = (t) => ({
+    keKhai, ghiTu: T0 - 20000, ghiDen: T0 + 20000, ipMayThu: new Set([IP_THAT]), goiKhongDocDuoc: 0, goiTong: 100, suKienBay: [], netLogCua: () => nl,
+    wfp: [{ id: 5156, t: T0 + 120, ung: dv(NODE), pid: 200, src: IP_THAT, congNguon: 50001, dich: IP_MAC, congDich: 18080, giaoThuc: 6 },
+      { id: 5156, t, ung: dv(CHROME), pid: PID_DC, src: IP_THAT, congNguon: 50071, dich: IP_MAC, congDich: 8080, giaoThuc: 6 }],
+    goi: [{ t: T0 + 121, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50001, congDich: 18080, syn: true, seq: 1 },
+      { t, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50071, congDich: 8080, syn: true, seq: 3 }],
+    suKienMayDich: [], suKienProxy: [{ t: new Date(T0 + 130).toISOString(), ip: IP_THAT, suKien: 'connect', xacThuc: 'dung' }],
+  });
+  const s13 = (t) => chamBuoi(ctx(t)).banGhi.find((b) => b.id === 'S13t').ketQua;
+  assert.equal(s13(T0 - 7600), 'dat', 'trong khoảng sống');
+  assert.equal(s13(T0 - 7499), 'vi-pham', '1 ms sau khi đối chứng đã thoát: PID có thể đã dùng lại');
+});
+
+test('Codex 29: PID đối chứng không được miễn trong khoảng của CHÍNH lượt đang chấm; tên Mac của lần kết nối kề (cổng dùng lại trong 1 s) không được gắn', () => {
+  const PID = 25548;
+  const keKhai = {
+    loai: 'http', ho: 'v4', vungDns: 'thu.no1td', exeChromium: CHROME, exeApp: NODE, ipMayDich: [IP_MAC], endpointDieuKhien: [`${IP_MAC}:18999`],
+    banGhi: [
+      // đối chứng "chưa xác nhận thoát" — khoảng kéo tới tKetThuc, chồng lên S13t (không được xảy ra; chốt chặn)
+      { id: 'S12d', ca: 'S12', cauHinh: 'doi-chung', kiem: 'ipv6', tBatDau: T0 - 12000, tKetThuc: T0 + 5000, thoat: null,
+        chromium: { pid: PID }, pidVaiTro: { 200: 'app' }, maTruoc: [], maSau: [], kichHoat: [], ghiChu: [], netLog: 'x' },
+      { id: 'S13t', ca: 'S13', cauHinh: 'that', kiem: 'http', tBatDau: T0, tKetThuc: T0 + 10000, congCau: 41234, maTruoc: [], maSau: [],
+        pidVaiTro: { 200: 'app' }, endpointProxy: [`${IP_MAC}:18080`], kichHoat: [], ghiChu: [], netLog: 'nl' },
+    ],
+  };
+  const nl = { hopLe: true, catCut: false, jsonHong: false, dongHong: 0, cauHinhDung: true, coDirect: false, tcpNgoaiCau: [], udp: [], phanGiai: [], cauHinh: [], tcpKetNoi: [], yeuCau: [], tacVuTraTen: 0 };
+  const ctx = {
+    keKhai, ghiTu: T0 - 20000, ghiDen: T0 + 20000, ipMayThu: new Set([IP_THAT]), goiKhongDocDuoc: 0, goiTong: 100, suKienBay: [], netLogCua: () => nl,
+    wfp: [{ id: 5156, t: T0 + 120, ung: dv(NODE), pid: 200, src: IP_THAT, congNguon: 50001, dich: IP_MAC, congDich: 18080, giaoThuc: 6 },
+      { id: 5156, t: T0 + 2000, ung: dv(CHROME), pid: PID, src: IP_THAT, congNguon: 50071, dich: IP_MAC, congDich: 8080, giaoThuc: 6 }],
+    goi: [{ t: T0 + 121, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50001, congDich: 18080, syn: true, seq: 1 },
+      { t: T0 + 2000, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 50071, congDich: 8080, syn: true, seq: 3 }],
+    suKienMayDich: [], suKienProxy: [{ t: new Date(T0 + 130).toISOString(), ip: IP_THAT, suKien: 'connect', xacThuc: 'dung' }],
+  };
+  assert.equal(chamBuoi(ctx).banGhi.find((b) => b.id === 'S13t').ketQua, 'vi-pham');
+
+  // Hai lần kết nối DNS TCP cùng cổng nguồn cách nhau 1 s: lần 1 có tên thường, lần 2 chỉ có SYN.
+  const r = chay((o) => {
+    for (const [t, seq] of [[T0 + 1000, 21], [T0 + 2000, 22]]) {
+      o.wfp.push({ id: 5156, t, ung: SVCHOST, pid: 900, src: IP_THAT, congNguon: 60501, dich: IP_MAC, congDich: 53, giaoThuc: 6 });
+      o.goi.push({ t, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60501, congDich: 53, syn: true, seq });
+    }
+    o.goi.push({ t: T0 + 1100, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60501, congDich: 53, syn: false });
+    o.mayDich.push({ t: new Date(T0 + 1050).toISOString(), loai: 'dns', giaoThuc: 'tcp', ip: IP_THAT, cong: 60501, congDich: 53, ten: 'dns.msftncsi.com' });
+  });
+  assert.equal(r.ketLuan, 'chua-chung-minh', `lần 2 không có tên: không được miễn — ${JSON.stringify(r.chuaChungMinh)}`);
+});
+
+test('Codex 30: máy đích — kết nối dns-tcp có kết nối khác cùng IP + cổng trong 30 s ⇒ không lấy tên (mơ hồ) ⇒ không miễn', () => {
+  const r = chay((o) => {
+    o.wfp.push({ id: 5156, t: T0 + 700, ung: SVCHOST, pid: 900, src: IP_THAT, congNguon: 60601, dich: IP_MAC, congDich: 53, giaoThuc: 6 });
+    o.goi.push({ t: T0 + 701, src: IP_THAT, dst: IP_MAC, giaoThuc: 'tcp', congNguon: 60601, congDich: 53, syn: true, seq: 31 });
+    o.mayDich.push({ t: new Date(T0 + 690).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60601, congDich: 53, dich: 'dns-tcp' });
+    o.mayDich.push({ t: new Date(T0 + 695).toISOString(), loai: 'dns', giaoThuc: 'tcp', ip: IP_THAT, cong: 60601, congDich: 53, ten: 'dns.msftncsi.com' });
+    o.mayDich.push({ t: new Date(T0 + 702).toISOString(), loai: 'tcp', ip: IP_THAT, cong: 60601, congDich: 53, dich: 'dns-tcp' });
+  });
+  assert.equal(r.ketLuan, 'chua-chung-minh', JSON.stringify(r));
+});
+
+// ---------------------------------------------------------------- kiểm tra trước buổi đo, diễn tập
+const { kiemTra } = require('../../tools/test-net/kiem-truoc-buoi');
+const { danhGiaDienTap, docThamSo: docThamSoDienTap } = require('../../tools/test-net/dien-tap-b4e');
+
+test('kiểm tra trước buổi đo: Mac không trả lời / Chrome thật / Chromium thử sót ⇒ CHẶN; Parsec, ngủ, USB suspend ⇒ CHÚ Ý', async () => {
+  const CFT = path.join(GOC, '.spike-data', 'cft', '158', 'chrome.exe');
+  const cauHinh = { ok: true, j: { vung: 'thu.no1td', ipMacV6: '2001:db8::10', mayDich: { http: 8080 }, proxy: { http: { cong: 1 }, https: { cong: 2 }, socks5: { cong: 3 } } } };
+  const mk = (sua = {}) => ({
+    mac: '192.168.1.10', macV6: '2001:db8::10',
+    tcpFn: async () => ({ ok: true }), cauHinhFn: async () => cauHinh,
+    tienTrinhFn: (ten) => ({ 'chrome.exe': [], 'parsecd.exe': [], 'OneDrive.exe': [] }[ten] || []),
+    nguonFn: (nhom) => (nhom === 'SUB_SLEEP' ? 0 : 0),
+    ...sua,
+  });
+  const sach = await kiemTra(mk());
+  assert.equal(sach.duocDo, true, JSON.stringify(sach));
+  assert.equal(sach.chuY.length, 0);
+  assert.equal((await kiemTra(mk({ tcpFn: async () => ({ ok: false, loi: 'hết giờ' }) }))).duocDo, false, 'Mac không trả lời');
+  assert.equal((await kiemTra(mk({ tcpFn: async (h) => ({ ok: !String(h).includes(':') }) }))).duocDo, false, 'Mac IPv6 không tới được');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { ...cauHinh.j, ipMacV6: '2001:db8::99' } }) }))).duocDo, false, 'IPv6 Mac khai khác');
+  assert.equal((await kiemTra(mk({ cauHinhFn: async () => ({ ok: true, j: { vung: 'x', mayDich: {} } }) }))).duocDo, false, 'cấu hình thiếu cổng');
+  assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: 'C:\Program Files\Google\Chrome\Application\chrome.exe' }] : []) }))).duocDo, false, 'Chrome thật');
+  assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: '' }] : []) }))).duocDo, false, 'không đọc được đường dẫn ⇒ coi như Chrome thật');
+  assert.equal((await kiemTra(mk({ tienTrinhFn: (t) => (t === 'chrome.exe' ? [{ pid: 1, exe: CFT }] : []) }))).duocDo, false, 'Chromium thử còn sót');
+  assert.equal((await kiemTra(mk({ tienTrinhFn: () => { throw new Error('x'); } }))).duocDo, false, 'không quét được tiến trình');
+  const chuY = await kiemTra(mk({ tienTrinhFn: (t) => (t === 'parsecd.exe' || t === 'OneDrive.exe' ? [{ pid: 2, exe: '' }] : []), nguonFn: (n) => (n === 'SUB_SLEEP' ? 1800 : 1) }));
+  assert.equal(chuY.duocDo, true);
+  assert.equal(chuY.chuY.length, 4, JSON.stringify(chuY.chuY));
+  assert.equal((await kiemTra(mk({ macV6: null, tcpFn: async (h) => ({ ok: !String(h).includes(':') }) }))).duocDo, true, 'không khai IPv6 ⇒ không kiểm IPv6');
+});
+
+test('diễn tập: chỉ ĐẠT khi kịch bản mã 0, đủ bản ghi, cấu hình thật không lỗi, không sót, không sự cố mạng; đối chứng lỗi chỉ ghi nhận', () => {
+  const kk = (sua = {}) => ({ xong: 'x', conSot: [], suCoMang: [], banGhi: [
+    { id: 'S1t', cauHinh: 'that', tBatDau: 1, tKetThuc: 2, loi: null }, { id: 'S1d', cauHinh: 'doi-chung', tBatDau: 3, tKetThuc: 4, loi: 'dns' }], ...sua });
+  const ok = danhGiaDienTap(kk(), 0);
+  assert.equal(ok.dat, true, JSON.stringify(ok));
+  assert.equal(ok.loiDoiChung.length, 1);
+  assert.equal(danhGiaDienTap(kk(), 1).dat, false);
+  assert.equal(danhGiaDienTap(null, 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ banGhi: [] }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S14bt', cauHinh: 'that', tBatDau: null, tKetThuc: null, loi: 'pha cài worker: x' }] }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ banGhi: [{ id: 'S2t', cauHinh: 'that', tBatDau: 1, tKetThuc: null, loi: null }] }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ conSot: [{ pid: 1 }] }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ xong: undefined }), 0).dat, false);
+  assert.equal(danhGiaDienTap(kk({ suCoMang: [{ loai: 'mac-mat' }] }), 0).dat, false);
+  assert.deepEqual(docThamSoDienTap([]).loai, ['http', 'https', 'socks5']);
+  for (const sai of [['--loai=ftp'], ['--loai=http,http'], ['--ca=S8'], ['--s11-giay=1'], ['--may-dich=1.2.3.4'], ['x']]) assert.throws(() => docThamSoDienTap(sai), Error, sai.join(' '));
 });

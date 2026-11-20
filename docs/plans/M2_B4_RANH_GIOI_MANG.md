@@ -132,6 +132,9 @@ nào ⇒ **Chưa chứng minh**.
   `s4.<vùng>:443` để chắc có UDP/443. S10 mở đích nội bộ bằng kích hoạt từ ngoài (điều hướng cấp cao); link-local: không áp dụng
   (URL không mang được định danh vùng của `fe80::`). S14 "đóng tab" = trang tự rời đi (về `about:blank`) — như nhau ở thật và
   đối chứng; pha b: worker cũ gửi yêu cầu "mở lại" mang mã của lần cài.
+- **Sau lần đo lại buổi 1 (20/11/2026, đã duyệt "Duyệt, sửa rồi đo"):** công cụ đo — bộ chấm chỉ tính rò DNS theo tên khi net-log có
+  tác vụ tra tên (CfT đã kiểm danh mục); đối chứng của lượt khác là ngoài phiên theo PID + khoảng sống chính xác; S14b hỏng ở pha cài ⇒
+  "chưa đo được"; kịch bản theo dõi mạng, lượt trùng sự cố ⇒ chưa chứng minh (đo lại). Rủi ro chấp nhận: TEST-RESULTS lượt 17.
 - **Sau buổi đo 1 (19–20/11/2026, đã duyệt "Duyệt, làm tiếp"):** (a) rò WebRTC thật ⇒ phiên ghi chính sách WebRTC vào
   `Default/Preferences` trước mỗi lần khởi chạy (`webrtc.ip_handling_policy=disable_non_proxied_udp`, tắt UDP không qua proxy) + cờ
   `--profile-directory=Default`; tệp hỏng/không ghi được ⇒ từ chối phiên. (b) Trình duyệt chạy ở quyền thường (giao ước tệp có mã phiên với

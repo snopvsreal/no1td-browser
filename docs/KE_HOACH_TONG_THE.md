@@ -5,6 +5,7 @@
 | **Trạng thái** | ĐỀ NGHỊ — CHỜ DUYỆT. M0, M1 đã có mã và kiểm thử trên macOS (Phần 11). Từ M2 trở đi chưa có code. |
 | **Phiên bản** | v1.4 — 18/11/2026. Codex CLI kiểm tra 4 lần (v1.0 → v1.3); lần 4 không còn vấn đề nghiêm trọng. Mọi phát hiện đã xử lý trong tài liệu hoặc mã — xem Phụ lục A. |
 | **Cách duyệt** | Đọc Phần 1, 4, 6, 11, 15, 17. Trả lời các câu hỏi ở Phần 17. Phần 8–10 là chi tiết kỹ thuật, không cần đọc. |
+| **Đổi hướng 20/11/2026** | **Đã duyệt: mã nguồn mở, miễn phí** (giấy phép tạm Apache-2.0, chốt sau P1; công khai kho sau M2) — chi tiết và phần kế hoạch bị thay ở `docs/plans/DE_XUAT_MA_NGUON_MO.md`. Các mục về bán (Phần 2 giá, B01–B04, M9, P3, T13, D4, D5) **hết hiệu lực**; phần còn lại sẽ được viết lại theo đề xuất đó. Vân tay sâu sớm hơn: `docs/plans/DE_XUAT_VAN_TAY_SAU_SOM.md` (chờ quyết bước M2-N). |
 | **Nguồn sự thật** | Tài liệu này. Kế hoạch từng mốc ở `docs/plans/`, quyết định kỹ thuật ở `docs/adr/`. Khi mâu thuẫn: dừng và hỏi. |
 
 ---
@@ -660,12 +661,13 @@ mật khẩu proxy, token, dữ liệu hồ sơ thật. Bất đồng về tính
 | D1 | Duyệt làm M2 như đợt thử nghiệm có quyền dừng, với ngưỡng ở Phần 11? | ✅ **Đã duyệt 18/11/2026** |
 | D2 | Ưu tiên Windows hay macOS? | ✅ **Windows (18/11/2026)** |
 | D3 | Có định làm nhân tự vá (M13) không? | Có, sau Beta, qua cổng ◆ |
-| D4 | Mô hình bán: tháng/năm, trọn đời, hay cả hai? | Cả hai |
-| D5 | Có bán kèm proxy không? | Chưa; xét sau Beta |
+| D4 | Mô hình bán: tháng/năm, trọn đời, hay cả hai? | ~~Cả hai~~ — hết hiệu lực (D10) |
+| D5 | Có bán kèm proxy không? | ~~Chưa; xét sau Beta~~ — hết hiệu lực (D10) |
 | D6 | Ngôn ngữ giao diện ban đầu? | Tiếng Việt, tiếng Anh ở M10 |
 | D7 | Đồng ý danh sách "Không làm" (4.3)? | Đồng ý |
 | D8 | Nguồn nhân phát hành (8.2) | Quyết ở cổng M2 theo ADR 0001 |
 | D9 | Tìm người tư vấn pháp lý trước M3? | Cần |
+| D10 | Mã nguồn mở, miễn phí? | ✅ **Duyệt 20/11/2026** — Apache-2.0 tạm (chốt sau P1); công khai kho sau M2, kho mới không mang lịch sử cũ |
 
 ---
 

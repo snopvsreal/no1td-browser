@@ -19,6 +19,8 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 const { fork, execFileSync } = require('node:child_process');
 const { moPhienMang } = require('./phien-mang');
@@ -127,6 +129,35 @@ async function main() {
   const tepKeKhai = path.join(thuMuc, 'ke-khai-b4.json');
   const luuKeKhai = () => { fs.writeFileSync(`${tepKeKhai}.tmp`, JSON.stringify(keKhai, null, 1)); fs.renameSync(`${tepKeKhai}.tmp`, tepKeKhai); };
   luuKeKhai();
+
+  // ---- Theo dõi mạng suốt buổi (đo 20/11/2026: Wi-Fi Windows rớt rồi nối lại giữa S12, Mac ngừng trả lời giữa S14). Không phải kích
+  //      thích: chỉ đọc địa chỉ của chính máy (không ra mạng) và mở/đóng TCP tới cổng điều khiển Mac (đích được phép). Bộ chấm coi lượt
+  //      trùng một sự cố là "chưa chứng minh — đo lại", và gộp mọi địa chỉ từng thấy vào tập IP thật của máy thử.
+  const anhIp = () => Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a && !a.internal && !/^fe80:/i.test(a.address) && !a.address.startsWith('169.254.')).map((a) => a.address).sort();
+  keKhai.ipMayThuDau = anhIp();
+  keKhai.suCoMang = [];
+  const ghiSuCo = (loai, chiTiet = {}, t = Date.now()) => { keKhai.suCoMang.push({ t, loai, ...chiTiet }); luuKeKhai(); console.log(`  [mạng] ${loai} ${JSON.stringify(chiTiet)}`); };
+  const thuMac = () => new Promise((res) => {
+    const so = net.connect({ host: cfg.ipMac, port: CONG_DIEU_KHIEN });
+    const xong = (ok) => { clearTimeout(t); so.destroy(); res(ok); };
+    const t = setTimeout(() => xong(false), 3000);
+    so.once('connect', () => xong(true)); so.once('error', () => xong(false));
+  });
+  let ipTruoc = keKhai.ipMayThuDau.join(','); let macMatTu = null; let dangThuMac = null;
+  const nhipMang = async () => {
+    const ipNay = anhIp().join(',');
+    if (ipNay !== ipTruoc) { ghiSuCo('doi-ip', { truoc: ipTruoc.split(',').filter(Boolean), sau: ipNay.split(',').filter(Boolean) }); ipTruoc = ipNay; }
+    if (dangThuMac) return;
+    dangThuMac = thuMac().catch(() => false);
+    const ok = await dangThuMac;
+    dangThuMac = null;
+    if (!ok && macMatTu === null) { macMatTu = Date.now(); ghiSuCo('mac-mat', {}, macMatTu); } else if (ok && macMatTu !== null) { ghiSuCo('mac-lai', { tu: macMatTu }); macMatTu = null; }
+  };
+  await nhipMang(); // thử ngay, trước bản ghi đầu tiên
+  const canhMang = setInterval(nhipMang, 2000);
+  canhMang.unref();
+
   const thuMucHoSo = path.join(thuMuc, 'ho-so');
   fs.mkdirSync(thuMucHoSo, { recursive: true });
 
@@ -611,8 +642,13 @@ async function main() {
           await dongDc(rb, b);
           await pac.dung();
         }
-      } catch (e) { rb.loi = String(e.message).slice(0, 300); rb.tBatDau = rb.tBatDau || Date.now(); await donKhiLoi(); }
-      rb.tKetThuc = Date.now();
+      } catch (e) {
+        // Hỏng ở PHA CÀI (trước lần mở lại): bản ghi KHÔNG có khoảng đo — không chấm lưu lượng của trình duyệt pha cài như lần mở lại
+        // (đo 20/11/2026: Mac không trả lời, điều hướng pha cài hết giờ). Bộ chấm ghi "chưa chứng minh — bản ghi thiếu khoảng thời gian".
+        rb.loi = `${rb.tBatDau ? '' : 'pha cài worker: '}${String(e.message).slice(0, 280)}`;
+        await donKhiLoi();
+      }
+      if (rb.tBatDau) rb.tKetThuc = Date.now();
       keKhai.banGhi.push(rb); luuKeKhai();
       console.log(`  ${rb.id}: ${rb.loi ? `LỖI ${rb.loi}` : 'xong'}`);
       await ngu(KHOANG_CACH_MS);
@@ -658,6 +694,10 @@ async function main() {
     }
     keKhai.xong = new Date().toISOString();
     for (const ph of [...phienMo]) { const d = await ph.dong().catch(() => null); if (!d || d.daDong !== true) console.error('  CẢNH BÁO: một phiên thật chưa xác nhận đã đóng — trợ giúp Job dọn khi kịch bản thoát'); }
+    clearInterval(canhMang); // dừng theo dõi mạng SAU khi đã dọn mọi phiên
+    if (dangThuMac) await dangThuMac; // lần thử đang dở: chờ xong rồi mới chốt
+    await nhipMang(); // lần chốt cuối
+    if (macMatTu !== null) ghiSuCo('mac-chua-lai', { tu: macMatTu });
     keKhai.conSot = [...conLai.values(), ...[...phienMo].map((ph) => ({ phienThat: true, chromium: ph.chromium || null })), ...khongDanhTinh.map((x) => ({ khongDanhTinh: true, ...x })), ...appChuaThoat];
     for (const x of appChuaThoat) console.error(`  CẢNH BÁO: app thử PID ${x.pid} (${x.banGhi}) chưa xác nhận đã thoát — kiểm và đóng tay nếu còn`);
     for (const x of khongDanhTinh) console.error(`  CẢNH BÁO: trình duyệt ${x.pid ? `PID ${x.pid} ` : ""}của hồ sơ ${x.thuMucHoSo} không theo dõi được${x.quetDuoc ? "" : " (không quét được)"} — kiểm và đóng tay`);

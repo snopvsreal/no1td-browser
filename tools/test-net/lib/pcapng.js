@@ -175,6 +175,18 @@ function docGoi(du, kieuLienKet, kieuKhung = 'ethernet', kiemMoHo = true) {
     const q = docDns(du.subarray(t + 8, hetL4));
     if (q) { goi.tenDns = q.ten; goi.kieuDns = q.tenKieu; }
   }
+  // DNS qua TCP (Windows chuyển sang TCP khi trả lời UDP bị cắt — đo 20/11/2026): đoạn mang trọn MỘT thông điệp có tiền tố độ dài 2 byte.
+  // Thông điệp bị chia nhiều đoạn: không đọc (không đoán) — luồng vẫn được quy theo WFP như mọi luồng không có tên.
+  if (goi.giaoThuc === 'tcp' && (goi.congDich === 53 || goi.congNguon === 53)) {
+    const tai = du.subarray(t + (du[t + 12] >> 4) * 4, hetL4);
+    if (tai.length >= 14) {
+      const dai = tai.readUInt16BE(0);
+      if (dai >= 12 && dai <= tai.length - 2) {
+        const q = docDns(tai.subarray(2, 2 + dai));
+        if (q) { goi.tenDns = q.ten; goi.kieuDns = q.tenKieu; }
+      }
+    }
+  }
   return goi;
 }
 

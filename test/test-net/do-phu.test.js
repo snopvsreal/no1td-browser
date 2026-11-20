@@ -355,3 +355,18 @@ test('máy đích: tải nhật ký chỉ cho IP được phép (mặc định t
   assert.ok(!tuongLai.d.includes('"loai":"tcp"'), 'chỉ sự kiện từ thời điểm ?tu= trở đi');
   assert.equal((await tai(c3.http, new Date(Date.now() - 3 * 3600_000).toISOString())).code, 400, 'không lấy lùi quá 2 giờ');
 });
+
+test('pcapng: DNS qua TCP — đọc tên khi một đoạn mang trọn thông điệp; đoạn thiếu thì không đoán', () => {
+  const t0 = Date.UTC(2026, 10, 20, 0, 0, 0);
+  const tcpDl = (sp, dp, du) => { const h = Buffer.alloc(20); h.writeUInt16BE(sp, 0); h.writeUInt16BE(dp, 2); h[12] = 0x50; h[13] = 0x18; return Buffer.concat([h, du]); };
+  const q = g.cauHoiDns('dns.msftncsi.com');
+  const tron = Buffer.concat([Buffer.from([q.length >> 8, q.length & 0xff]), q]);
+  const cut = Buffer.concat([Buffer.from([(q.length + 9) >> 8, (q.length + 9) & 0xff]), q]); // độ dài khai lớn hơn phần có
+  const r = docPcapng(Buffer.concat([shb(true), idb(true, LINK.ETHERNET),
+    epb(true, 0, t0 * 1000, eth(ipv4('192.168.1.13', '192.168.1.10', 6, tcpDl(55291, 53, tron)))),
+    epb(true, 0, t0 * 1000 + 1000, eth(ipv4('192.168.1.13', '192.168.1.10', 6, tcpDl(55292, 53, cut)))),
+    epb(true, 0, t0 * 1000 + 2000, eth(ipv4('192.168.1.13', '192.168.1.10', 6, tcpDl(55293, 53, Buffer.alloc(0)))))]));
+  assert.equal(r.goi[0].tenDns, 'dns.msftncsi.com');
+  assert.equal(r.goi[1].tenDns, undefined);
+  assert.equal(r.goi[2].tenDns, undefined);
+});

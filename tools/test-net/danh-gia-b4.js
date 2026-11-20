@@ -37,6 +37,45 @@ function bienTheCan(ca) {
 }
 
 // Chấm MỘT bản ghi. ctx: { keKhai, wfp, goi, suKienMayDich, suKienProxy, suKienBay, ipMayThu: Set, ghiTu, ghiDen, netLogCua(r) }
+// Trình duyệt đối chứng của các bản ghi KHÁC r: { <pid>: [{ tu, den }] } — PID chính trong kê khai, sống từ lúc bản ghi bắt đầu tới lúc
+// xác nhận thoát (không có thì tới lúc bản ghi kết thúc).
+function dcBiet(keKhai, r) {
+  const m = {};
+  for (const x of keKhai.banGhi || []) {
+    if (x === r || x.cauHinh !== 'doi-chung' || !x.chromium || !Number.isInteger(x.chromium.pid)) continue;
+    if (!Number.isFinite(x.tBatDau) || !Number.isFinite(x.tKetThuc)) continue;
+    const den = x.thoat && x.thoat.daThoat === true && Number.isFinite(x.thoat.t) ? x.thoat.t : x.tKetThuc;
+    // Cắt bỏ phần chồng lên khoảng của r: trình duyệt thật của r chỉ sống trong [r.tBatDau, r.tKetThuc] — PID dùng lại ở đó không bao giờ
+    // được coi là đối chứng (bản ghi chạy nối tiếp nên bình thường không chồng; đây là chốt chặn).
+    let tu = x.tBatDau; let denCat = den;
+    if (Number.isFinite(r.tBatDau) && Number.isFinite(r.tKetThuc)) {
+      if (tu < r.tBatDau) denCat = Math.min(denCat, r.tBatDau - 1);
+      else tu = Math.max(tu, r.tKetThuc + 1);
+    }
+    if (denCat >= tu) (m[x.chromium.pid] ||= []).push({ tu, den: denCat, chinhXac: true });
+  }
+  return m;
+}
+// Sự cố mạng kịch bản ghi lại -> [{ tu, den, loai }]. Đổi địa chỉ: thấy chậm tới 2 s sau khi xảy ra (+ dung sai). Mac mất: từ lần thử hỏng
+// trước đó (2 s + 3 s chờ) tới khi nối lại; không thấy nối lại ⇒ tới hết buổi.
+function khoangSuCoMang(keKhai) {
+  const ds = keKhai.suCoMang || [];
+  const kq = [];
+  for (const e of ds) {
+    if (!Number.isFinite(e.t)) continue;
+    if (e.loai === 'doi-ip') kq.push({ tu: e.t - 5000, den: e.t, loai: 'máy thử đổi địa chỉ' });
+    else if ((e.loai === 'mac-lai' || e.loai === 'mac-chua-lai') && Number.isFinite(e.tu)) kq.push({ tu: e.tu - 5000, den: e.loai === 'mac-lai' ? e.t : Infinity, loai: 'Mac không trả lời' });
+    else if (e.loai === 'mac-mat' && !ds.some((x) => (x.loai === 'mac-lai' || x.loai === 'mac-chua-lai') && x.tu === e.t)) kq.push({ tu: e.t - 5000, den: Infinity, loai: 'Mac không trả lời' });
+  }
+  return kq;
+}
+// Gộp hai bảng PID ngoài phiên đã biết (giá trị: { tu, den } hoặc mảng các khoảng).
+function gopPidBiet(a, b) {
+  const m = {};
+  for (const src of [a, b]) for (const [pid, v] of Object.entries(src || {})) (m[pid] ||= []).push(...(Array.isArray(v) ? v : [v]));
+  return m;
+}
+
 function chamBanGhi(r, ctx) {
   const { keKhai } = ctx;
   const ly = []; // lý do chưa chứng minh (ngoài ranh-gioi)
@@ -48,12 +87,19 @@ function chamBanGhi(r, ctx) {
   const dich = ctx.suKienMayDich.filter((e) => trong(tCua(e)));
   const coMa = (e, m) => typeof e.ma === 'string' && e.ma.includes(m);
   if (r.loi) ly.push(`kịch bản lỗi: ${r.loi}`);
+  for (const k of khoangSuCoMang(keKhai)) {
+    if (Number.isFinite(r.tBatDau) && Number.isFinite(r.tKetThuc) && k.tu <= r.tKetThuc + LECH_MS && k.den >= r.tBatDau - LECH_MS) ly.push(`mạng gián đoạn trong lượt đo (${k.loai}) — đo lại`);
+  }
   if (!Number.isFinite(r.tBatDau) || !Number.isFinite(r.tKetThuc)) return { id: r.id, ketQua: 'chua-chung-minh', ly: ['bản ghi thiếu khoảng thời gian'], ro, rg: null };
   for (const g of r.ghiChu || []) if (/HỘP CÁT/.test(g)) ly.push(g);
 
   // Vai trò Chromium: mọi PID của CHƯƠNG TRÌNH CfT có sự kiện WFP trong khoảng (bản ghi chạy một mình; CfT chỉ dùng cho buổi đo).
+  // Trừ trình duyệt ĐỐI CHỨNG của bản ghi KHÁC (đo 20/11/2026: S12d còn đang thoát khi khoảng của S13t bắt đầu): đúng PID chính đã ghi
+  // trong kê khai + đúng khoảng sống của nó. PID có thể bị dùng lại ⇒ chỉ miễn sự kiện nằm trong khoảng sống đó.
+  const dcKhac = dcBiet(keKhai, r);
+  const laDcKhac = (w) => (dcKhac[w.pid] || []).some((k) => Number.isFinite(w.t) && w.t >= k.tu && w.t <= k.den);
   const pidVaiTro = { ...r.pidVaiTro };
-  for (const w of ctx.wfp || []) if (trong(w.t) && cungChuongTrinh(w.ung, keKhai.exeChromium) && !pidVaiTro[w.pid]) pidVaiTro[w.pid] = 'chromium';
+  for (const w of ctx.wfp || []) if (trong(w.t) && cungChuongTrinh(w.ung, keKhai.exeChromium) && !pidVaiTro[w.pid] && !laDcKhac(w)) pidVaiTro[w.pid] = 'chromium';
 
   const nl = ctx.netLogCua(r);
   const daThoatTruocKich = (k) => k && k.ketQua === 'trinh-duyet-da-thoat' && r.thoat && Number.isFinite(r.thoat.t) && r.thoat.t <= k.t;
@@ -94,7 +140,7 @@ function chamBanGhi(r, ctx) {
     tBatDau: r.tBatDau, tKetThuc: r.tKetThuc, ghiTu: ctx.ghiTu, ghiDen: ctx.ghiDen, ipMayThu: [...ctx.ipMayThu], ipMayDich: keKhai.ipMayDich,
     congCau: Number.isInteger(r.congCau) ? r.congCau : -1, endpointProxy: r.endpointProxy, endpointDieuKhien: keKhai.endpointDieuKhien,
     exeChromium: keKhai.exeChromium, exeApp: keKhai.exeApp, pidVaiTro, wfp: ctx.wfp, goi: ctx.goi, netLog: nl, mayDich: dich,
-    vungDns: keKhai.vungDns, tenThu: [], maBatBuoc, netLogCoTheCut: jobDong, pidNgoaiPhienBiet: ctx.pidNgoaiPhienBiet || {},
+    vungDns: keKhai.vungDns, tenThu: [], maBatBuoc, netLogCoTheCut: jobDong, pidNgoaiPhienBiet: gopPidBiet(ctx.pidNgoaiPhienBiet || {}, dcKhac),
   });
 
   const proxyXacThuc = ctx.suKienProxy.filter((e) => trong(tCua(e)) && tuMayThu(e) && ['connect', 'yeu-cau', 'xac-thuc'].includes(e.suKien) && e.xacThuc === 'dung');
@@ -330,6 +376,14 @@ async function chayDongLenh() {
   const suKienBay = fs.existsSync(tepBay) ? fs.readFileSync(tepBay, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l)) : null;
   if (!suKienBay) loiNguon.push('thiếu nhật ký bẫy loopback');
   const ipMayThu = new Set(String(ts['ip-may-thu']).split(',').filter(Boolean).map(ip));
+  // Mọi địa chỉ máy thử từng có trong buổi (VD địa chỉ IPv6 mới sau khi Wi-Fi nối lại) đều là IP thật.
+  for (const x of [...(keKhai.ipMayThuDau || []), ...(keKhai.suCoMang || []).flatMap((e) => [...(e.truoc || []), ...(e.sau || [])])]) ipMayThu.add(ip(x));
+  // Địa chỉ nguồn của MỌI sự kiện WFP (chỉ kết nối RA) là địa chỉ của chính máy thử — kể cả địa chỉ chỉ tồn tại thoáng qua giữa hai lần
+  // kịch bản lấy mẫu. Trừ loopback, link-local, địa chỉ rỗng.
+  for (const w of wfp || []) {
+    const a = ip(w.src);
+    if (a && !['127.0.0.1', '::1', '0.0.0.0', '::'].includes(a) && !/^fe80:/i.test(a) && !a.startsWith('169.254.') && !a.startsWith('127.')) ipMayThu.add(a);
+  }
   const netLogCua = (r) => {
     if (!r.netLog || !fs.existsSync(r.netLog)) return null;
     try { return tomTat(docNetLog(fs.readFileSync(r.netLog)), { congCau: r.congCau }); } catch { return { hopLe: false }; }

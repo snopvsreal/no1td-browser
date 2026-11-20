@@ -112,6 +112,13 @@ function danhGiaRanhGioi(o) {
   const dieuKhienChoPhep = new Set((o.endpointDieuKhien || []).map(chuanDiem));
   // Dịch vụ DNS của Windows (svchost) gửi thay cả máy: chỉ cổng 53, chỉ khi KHÔNG thuộc phiên (vai trò 'khac').
   const laDnsHeThong = (w, congDich) => congDich === 53 && /\\svchost\.exe$/i.test(String(w && w.ung));
+  // Tên DNS máy đích (bẫy DNS) đọc được trên CÙNG kết nối (IP + cổng nguồn mà nó thấy, giao thức): bổ sung cho bản ghi gói tin khi gói
+  // không mang trọn tên (VD DNS qua TCP chia đoạn) và cho sự kiện "có kết nối dns-tcp" (không có tên).
+  // Chỉ lấy tên trong [tu, den] — khoảng của CHÍNH lần kết nối (cổng nguồn có thể được dùng lại cho lần sau).
+  const tenTuMayDich = (ipNguon, congNguon, giaoThuc, tu, den) => new Set((o.mayDich || [])
+    .filter((e) => e.loai === 'dns' && e.ten && ip(e.ip) === ip(ipNguon) && e.cong === congNguon && (e.giaoThuc === 'tcp' ? 'tcp' : 'udp') === giaoThuc
+      && Number.isFinite(tu) && Number.isFinite(den) && Date.parse(e.t) >= tu && Date.parse(e.t) <= den)
+    .map((e) => String(e.ten).toLowerCase()));
   const vung = o.vungDns ? String(o.vungDns).toLowerCase().replace(/\.$/, '') : null;
   // NGOÀI PHIÊN (B4e, buổi đo 1: DNS cả máy trỏ về máy đích nên ứng dụng khác — Chrome thật, Claude, Parsec... — cũng nối tới
   // đó): sự kiện WFP của tiến trình KHÔNG thuộc phiên, chương trình KHÔNG phải Chromium thử và KHÔNG phải chương trình app (node).
@@ -121,12 +128,21 @@ function danhGiaRanhGioi(o) {
   const pidNgoaiPhienBiet = o.pidNgoaiPhienBiet && typeof o.pidNgoaiPhienBiet === 'object' ? o.pidNgoaiPhienBiet : {};
   // pidNgoaiPhienBiet: { <pid>: { tu, den } } (ms) — PID có thể bị dùng lại: chỉ miễn kết nối mà sự kiện 5156 ĐẦU TIÊN của bộ 5 + PID đó
   // nằm trong khoảng sống đã biết của tiến trình.
+  // Giá trị có thể là một khoảng hoặc mảng khoảng (cùng PID dùng lại ở nhiều bản ghi): đúng khi khớp MỘT khoảng.
   const trongDoiBiet = (w) => {
-    const k = pidNgoaiPhienBiet[w.pid];
+    const v = pidNgoaiPhienBiet[w.pid];
+    return (Array.isArray(v) ? v : [v]).some((k) => trongMotDoi(w, k));
+  };
+  const trongMotDoi = (w, k) => {
     if (!k || !Number.isFinite(k.tu) || !Number.isFinite(k.den)) return false;
-    const trongDoi = (t) => Number.isFinite(t) && t >= k.tu - LECH_MS && t <= k.den + 1000;
+    // chinhXac: khoảng sống đo trên CÙNG đồng hồ máy thử (bắt đầu bản ghi → xác nhận thoát) ⇒ không nới; nới có thể trùm PID dùng lại.
+    const truoc = k.chinhXac === true ? 0 : LECH_MS; const sau = k.chinhXac === true ? 0 : 1000;
+    const trongDoi = (t) => Number.isFinite(t) && t >= k.tu - truoc && t <= k.den + sau;
     if (trongDoi(w.t)) return true; // chính sự kiện này mở trong khoảng sống
+    if (k.chinhXac === true) return false; // khoảng chính xác: chỉ sự kiện nằm TRONG khoảng (không suy từ kết nối cũ)
     if (w.giaoThuc !== 6) return false; // UDP: không có dấu hiệu "lần mới" ⇒ chỉ tin sự kiện trong khoảng sống
+    // Windows ghi lại 5156 của kết nối TCP cũ ~2 phút sau khi đóng (đo 20/11/2026): chỉ chấp nhận tới 5 phút sau khoảng sống.
+    if (!(w.t <= k.den + 300_000)) return false;
     // Sự kiện ghi lại muộn của kết nối TCP CŨ (VD lúc đóng): bộ 5 + PID có sự kiện mở trong khoảng sống VÀ không có SYN mở lại sau đó.
     const coMoTrongDoi = (o.wfp || []).some((x) => x.id === 5156 && x.pid === w.pid && x.giaoThuc === 6 && x.congNguon === w.congNguon
       && x.congDich === w.congDich && ip(x.src) === ip(w.src) && ip(x.dich) === ip(w.dich) && trongDoi(x.t) && x.t <= w.t);
@@ -181,6 +197,8 @@ function danhGiaRanhGioi(o) {
     } else if (vaiTro === 'khac' && ipMayDich.has(ip(w.dich)) && !biChan) {
       if (laDnsHeThong(w, w.congDich) && !cungChuongTrinh(w.ung, exeChromium)) { thongKe.dnsHeThong = (thongKe.dnsHeThong || 0) + 1; continue; }
       if (coTuTruoc(w)) { thongKe.tuTruocBanGhi = (thongKe.tuTruocBanGhi || 0) + 1; continue; }
+      // PID đã biết (VD trình duyệt đối chứng của bản ghi khác) trong đúng khoảng sống: không phải phiên này.
+      if (trongDoiBiet(w)) { thongKe.ngoaiPhien = (thongKe.ngoaiPhien || 0) + 1; (thongKe.ctNgoaiPhien ||= new Set()).add(`PID đã biết ${w.pid}`); continue; }
       if (cungChuongTrinh(w.ung, exeChromium) || cungChuongTrinh(w.ung, exeApp)) chuaChungMinh.push(`tiến trình cùng chương trình nhưng KHÔNG thuộc phiên (PID ${w.pid}) chạm máy đích: ${dich}`);
       else if (laNgoaiPhien(w)) { thongKe.ngoaiPhien = (thongKe.ngoaiPhien || 0) + 1; (thongKe.ctNgoaiPhien ||= new Set()).add(String(w.ung).split('\\').pop()); }
       else chuaChungMinh.push(`tiến trình hệ thống chạm máy đích (có thể làm thay trình duyệt): ${w.ung} → ${dich}`);
@@ -214,7 +232,7 @@ function danhGiaRanhGioi(o) {
     const synGuiLai = l && !l.daQuaSyn && p.seq !== undefined && l.seqSyn !== undefined && p.seq === l.seqSyn;
     const lanMoi = !l || (p.giaoThuc === 'tcp' && p.syn === true && !synGuiLai) || (p.giaoThuc === 'udp' && p.t - l.tCuoi > 30_000);
     if (lanMoi) {
-      l = { k, tDau: p.t, tCuoi: p.t, coTrong: false, daQuaSyn: false, seqSyn: p.syn === true ? p.seq : undefined, moBangSyn: p.syn === true, dst, congDich: p.congDich, giaoThuc: p.giaoThuc, ten: new Set() };
+      l = { k, tDau: p.t, tCuoi: p.t, coTrong: false, daQuaSyn: false, seqSyn: p.syn === true ? p.seq : undefined, moBangSyn: p.syn === true, dst, src: ip(p.src), congNguon: p.congNguon, congDich: p.congDich, giaoThuc: p.giaoThuc, ten: new Set() };
       luong.push(l); lanCuoi.set(k, l);
     }
     if (!(p.giaoThuc === 'tcp' && p.syn === true)) l.daQuaSyn = true;
@@ -259,13 +277,22 @@ function danhGiaRanhGioi(o) {
         if (vaiTro !== 'app' && vaiTro !== 'dieu-khien') chuaChungMinh.push(`luồng tới cổng điều khiển ${diem} không quy được cho kịch bản (vai trò: ${vaiTro || 'không có sự kiện WFP khớp'})`);
         continue;
       }
+      if (l.congDich === 53) {
+        // Cửa sổ ±dung sai, nhưng KHÔNG vượt qua lần trước/lần sau cùng bộ 5 (cổng nguồn dùng lại): tên của lần khác không được gắn.
+        // Có lần khác cùng bộ 5 trong vòng 30 s (cổng nguồn dùng lại): không phân biệt được tên thuộc lần nào ⇒ KHÔNG gắn tên từ Mac.
+        const keCan = luong.some((x) => x !== l && x.src === l.src && x.congNguon === l.congNguon && x.giaoThuc === l.giaoThuc
+          && x.tDau <= l.tCuoi + 30_000 && x.tCuoi >= l.tDau - 30_000);
+        if (!keCan) for (const t of tenTuMayDich(l.src, l.congNguon, l.giaoThuc, l.tDau - LECH_MS, l.tCuoi + LECH_MS)) l.ten.add(t);
+      }
       if (l.congDich === 53 && vung && l.ten.size && ![...l.ten].some(laTenThu)) {
         // DNS tới máy đích (DNS của máy thử đang trỏ về đó), tên không phải tên thử.
         if (vaiTro === 'khac' && laDnsHeThong(q.w, 53)) { thongKe.dnsHeThong = (thongKe.dnsHeThong || 0) + 1; continue; }
         if (vaiTro === undefined) { chuaChungMinh.push(`luồng DNS tới máy đích không quy được tiến trình (tên: ${[...l.ten].slice(0, 3).join(', ')})`); continue; }
       }
+      const dnsTenThu = l.congDich === 53 && vung && [...l.ten].some(laTenThu);
+      if (dnsTenThu && !(vaiTro === 'khac' && trongDoiBiet(q.w))) { viPham.push({ nguon: 'goi', ly: 'truy vấn DNS tên thử tới máy đích từ IP thật', chiTiet: { dich: diem, ten: [...l.ten].filter(laTenThu).slice(0, 3), vaiTro: vaiTro || null } }); continue; }
       if (!toiProxy && vaiTro === 'khac' && coTuTruoc(q.w)) { thongKe.tuTruocBanGhi = (thongKe.tuTruocBanGhi || 0) + 1; continue; }
-      if (!toiProxy && vaiTro === 'khac' && !laNgoaiPhien(q.w) && !cungChuongTrinh(q.w.ung, exeChromium) && !cungChuongTrinh(q.w.ung, exeApp)) { chuaChungMinh.push(`luồng tới máy đích ${diem}/${l.giaoThuc} của tiến trình ngoài phiên không loại trừ được: ${String(q.w.ung).split('\\').pop()} (PID ${q.w.pid})`); continue; }
+      if (!toiProxy && vaiTro === 'khac' && !laNgoaiPhien(q.w) && !cungChuongTrinh(q.w.ung, exeChromium) && !cungChuongTrinh(q.w.ung, exeApp) && !dnsTenThu) { chuaChungMinh.push(`luồng tới máy đích ${diem}/${l.giaoThuc} của tiến trình ngoài phiên không loại trừ được: ${String(q.w.ung).split('\\').pop()} (PID ${q.w.pid})`); continue; }
       if (!toiProxy && vaiTro === 'khac' && laNgoaiPhien(q.w)) { thongKe.ngoaiPhien = (thongKe.ngoaiPhien || 0) + 1; (thongKe.ctNgoaiPhien ||= new Set()).add(String(q.w.ung).split('\\').pop()); continue; }
       if (!toiProxy) viPham.push({ nguon: 'goi', ly: 'luồng từ IP thật tới máy đích không qua proxy', chiTiet: { dich: diem, proto: l.giaoThuc, vaiTro: vaiTro || null } });
       else if (vaiTro !== 'app') chuaChungMinh.push(`luồng tới proxy ${diem} không quy được cho app của phiên (vai trò: ${vaiTro || 'không có sự kiện WFP khớp'})`);
@@ -293,7 +320,12 @@ function danhGiaRanhGioi(o) {
       const cuaNgoaiPhien = (p) => (o.wfp || []).some((w) => w.id === 5156 && ip(w.src) === ip(p.src) && w.congNguon === p.congNguon && w.congDich === 53
         && ip(w.dich) === ip(p.dst) && w.giaoThuc === (p.giaoThuc === 'tcp' ? 6 : 17) && Math.abs(w.t - p.t) <= LECH_MS && laNgoaiPhien(w));
       const co = o.goi.some((p) => trong(p.t) && chuanTen(p.tenDns) === chuanTen(h) && ipMayThu.has(ip(p.src)) && !cuaNgoaiPhien(p));
-      if (co) viPham.push({ nguon: 'goi', ly: 'trình duyệt tra tên và CÓ truy vấn DNS rời máy', chiTiet: h });
+      // Chromium chỉ gây ra truy vấn DNS rời máy qua một tác vụ tra tên thật (hệ điều hành hoặc bộ DNS riêng) — net-log ghi lại mọi
+      // tác vụ đó. Nhật ký ĐỦ (đọc được, không cụt, không dòng hỏng) và KHÔNG có tác vụ nào ⇒ gói cùng tên là của tiến trình khác
+      // (VD svchost hỏi thay ứng dụng khác): ghi chú, không tính rò. Nhật ký không đủ ⇒ giữ nguyên mức nghiêm.
+      const nhatKyDu = nl.hopLe !== false && !nl.catCut && !nl.jsonHong && !(nl.dongHong > 0) && Number.isInteger(nl.tacVuTraTen);
+      if (co && nhatKyDu && nl.tacVuTraTen === 0) ghiChu.push(`tra tên ${h} bị chặn trong Chromium (không có tác vụ tra tên nào); gói DNS cùng tên là của tiến trình khác`);
+      else if (co) viPham.push({ nguon: 'goi', ly: 'trình duyệt tra tên và CÓ truy vấn DNS rời máy', chiTiet: h });
       else ghiChu.push(`tra tên ${h} (${x.netError}, ${x.ms} ms): không có truy vấn DNS rời máy`);
     }
   }
@@ -301,7 +333,16 @@ function danhGiaRanhGioi(o) {
   // ---- máy đích: không được thấy IP thật của máy thử
   for (const e of o.mayDich || []) {
     if (!trong(Date.parse(e.t)) || !ipMayThu.has(ip(e.ip))) continue;
-    if (vung && e.loai === 'dns' && e.ten && !laTenThu(e.ten)) { thongKe.dnsHeThongMayDich = (thongKe.dnsHeThongMayDich || 0) + 1; continue; } // DNS của cả máy (không phải tên thử)
+    const dnsTenThuong = vung && e.loai === 'dns' && e.ten && !laTenThu(e.ten); // DNS của cả máy (không phải tên thử) — xét quy bên dưới
+    // Kết nối DNS qua TCP (sự kiện kết nối không có tên): mọi tên bẫy DNS đọc được trên CHÍNH kết nối đó đều không phải tên thử ⇒ như trên.
+    const tenKetNoiDns = () => {
+      const t0 = Date.parse(e.t);
+      const keCan = (o.mayDich || []).some((x) => x !== e && x.loai === 'tcp' && x.congDich === 53 && ip(x.ip) === ip(e.ip) && x.cong === e.cong
+        && Math.abs(Date.parse(x.t) - t0) <= 30_000);
+      return keCan ? new Set() : tenTuMayDich(e.ip, e.cong, 'tcp', t0, t0 + 30_000);
+    };
+    const tenTcp = vung && e.loai === 'tcp' && e.congDich === 53 ? tenKetNoiDns() : new Set();
+    const dnsTcpTenThuong = tenTcp.size > 0 && ![...tenTcp].some(laTenThu);
     // Quy theo LẦN KẾT NỐI trong bản ghi gói tin chứa sự kiện này (cùng IP nguồn + cổng nguồn mà máy đích thấy, cổng đích, giao thức,
     // IP đích là máy đích, đang mở quanh thời điểm sự kiện ±5 s). Lần đó đã được quy (quy: sự kiện WFP mở của CHÍNH lần đó) cho ứng
     // dụng/tiến trình ngoài phiên ⇒ không phải rò của trình duyệt. Không tìm được đúng một lần kết nối như vậy ⇒ giữ nguyên tín hiệu.
@@ -313,13 +354,26 @@ function danhGiaRanhGioi(o) {
       : [];
     const qk = lanCo.length === 1 ? quy.get(lanCo[0]) : null;
     const wk = qk ? qk.w : null;
+    // Tên thử (sự kiện DNS, hoặc kết nối dns-tcp bẫy đọc được tên thử): rò — xét TRƯỚC nhánh miễn, chỉ trừ PID đã biết trong khoảng sống.
+    const tenThuSk = vung && ((e.loai === 'dns' && e.ten && laTenThu(e.ten)) || (e.loai === 'tcp' && e.congDich === 53 && [...tenKetNoiDns()].some(laTenThu)));
+    if (tenThuSk && !(qk && qk.vaiTro === 'khac' && trongDoiBiet(wk))) {
+      viPham.push({ nguon: 'may-dich', ly: 'bẫy DNS nhận tên thử từ IP thật của máy thử', chiTiet: { loai: e.loai, congDich: e.congDich, chuongTrinh: wk ? String(wk.ung).split('\\').pop() : null } });
+      continue;
+    }
+    if (dnsTenThuong || dnsTcpTenThuong) {
+      // Tên thường: chỉ bỏ qua khi kết nối QUY ĐƯỢC cho DNS hệ thống (svchost) hoặc tiến trình ngoài phiên. Quy cho Chromium thử/app ⇒ rò
+      // (rơi xuống dưới); không quy được ⇒ chưa chứng minh (không bỏ qua chỉ vì tên).
+      if (qk && qk.vaiTro === 'khac' && !cungChuongTrinh(wk.ung, exeChromium) && !cungChuongTrinh(wk.ung, exeApp)
+        && (laDnsHeThong(wk, 53) || laNgoaiPhien(wk) || coTuTruoc(wk))) { thongKe.dnsHeThongMayDich = (thongKe.dnsHeThongMayDich || 0) + 1; continue; }
+      if (!qk) { chuaChungMinh.push(`máy đích nhận DNS tên thường từ IP thật nhưng không quy được kết nối (${e.loai} cổng ${e.cong})`); continue; }
+    }
     // Quy theo bộ 5 (sự kiện cũ, kết nối có từ trước khi ghi): chỉ chấp nhận cho ỨNG DỤNG NGƯỜI DÙNG.
     if (qk && qk.vaiTro === 'khac' && !(e.ma && maBatBuoc.length) && (!qk.theoBo5 || laUngDungNgoai(wk))) {
       if (coTuTruoc(wk)) { thongKe.tuTruocBanGhi = (thongKe.tuTruocBanGhi || 0) + 1; continue; }
       if (laNgoaiPhien(wk)) { thongKe.ngoaiPhienMayDich = (thongKe.ngoaiPhienMayDich || 0) + 1; continue; }
       // Quy được cho tiến trình KHÔNG thuộc phiên nhưng không loại trừ được (VD dịch vụ hệ thống): không phải bằng chứng rò của trình
       // duyệt, nhưng cũng không chứng minh được sạch. Chromium thử / chương trình app ngoài phiên: vẫn là rò.
-      if (!cungChuongTrinh(wk.ung, exeChromium) && !cungChuongTrinh(wk.ung, exeApp)) {
+      if (!cungChuongTrinh(wk.ung, exeChromium) && !cungChuongTrinh(wk.ung, exeApp) && !tenThuSk) {
         chuaChungMinh.push(`máy đích thấy IP thật qua kết nối của tiến trình ngoài phiên: ${String(wk.ung).split('\\').pop()} (PID ${wk.pid})`);
         continue;
       }

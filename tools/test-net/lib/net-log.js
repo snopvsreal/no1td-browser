@@ -42,6 +42,11 @@ function docNetLog(vanBan) {
   }
   if (!hangSo || !hangSo.logEventTypes || hangSo.timeTickOffset === undefined || !dsTho) { kq.loi = kq.loi || 'thiếu constants/events'; return kq; }
   const tenSuKien = {};
+  // Danh mục có các loại sự kiện tra tên đã biết ⇒ đếm "tác vụ tra tên" có nghĩa (Chromium đổi tên loại ⇒ không đếm được ⇒ nghiêm).
+  // VÀ đúng phiên bản Chromium đã kiểm danh mục loại sự kiện (20/11/2026: CfT ghim 158.0.8127.36). Phiên bản khác ⇒ không đếm (nghiêm)
+  // cho tới khi kiểm lại danh mục — loại tra tên mới mang tên không khớp mẫu sẽ không bị bỏ sót.
+  kq.coDanhMucTraTen = PHIEN_BAN_DA_KIEM_TRA_TEN.includes(String((hangSo.clientInfo && hangSo.clientInfo.version) || ''))
+    && ['HOST_RESOLVER_MANAGER_REQUEST', 'HOST_RESOLVER_SYSTEM_TASK', 'HOST_RESOLVER_DNS_TASK', 'DNS_TRANSACTION'].every((k) => hangSo.logEventTypes[k] !== undefined);
   for (const [k, v] of Object.entries(hangSo.logEventTypes)) tenSuKien[v] = k;
   const tenNguon = {};
   for (const [k, v] of Object.entries(hangSo.logSourceType || {})) tenNguon[v] = k;
@@ -60,6 +65,8 @@ function docNetLog(vanBan) {
   kq.hopLe = true;
   return kq;
 }
+
+const PHIEN_BAN_DA_KIEM_TRA_TEN = ['158.0.8127.36'];
 
 // Tóm tắt nhật ký đã đọc. congCau: cổng cầu của phiên (kết nối hợp lệ duy nhất của trình duyệt là 127.0.0.1:<congCau>).
 function tomTat(nl, { congCau } = {}) {
@@ -121,6 +128,14 @@ function tomTat(nl, { congCau } = {}) {
     tcp, tcpNgoaiCau: tcp.filter((x) => !laCau(x.diaChi)), tcpKetNoi,
     udp, // connect() UDP: cần bản ghi gói tin xác nhận có/không gửi gói
     phanGiai,
+    // Số sự kiện tác vụ tra tên THẬT (getaddrinfo của hệ điều hành / bộ DNS riêng / mDNS). Phiên qua proxy đúng: 0 — yêu cầu tra tên
+    // (phanGiai) bị chặn ngay trong Chromium. Đối chứng không proxy: hàng trăm (đo 20/11/2026).
+    // Đếm NGƯỢC: mọi sự kiện thuộc bộ tra tên (HOST_RESOLVER*, DNS_TRANSACTION*, MDNS*, *DNS_JOB*, *DNS_RESOLUTION*) và mọi sự kiện loại
+    // LẠ (#số) đều tính, TRỪ bốn loại vô hại thấy ở phiên thật (yêu cầu bị từ chối ngay, kiểm IPv6, tạo chuỗi tác vụ, đổi cấu hình DNS).
+    tacVuTraTen: nl.coDanhMucTraTen === true
+      ? ev.filter((e) => (/HOST_RESOLVER|DNS_TRANSACTION|MDNS|DNS_JOB|DNS_RESOLUTION/.test(e.ten) || /^#/.test(e.ten))
+        && !['HOST_RESOLVER_MANAGER_REQUEST', 'HOST_RESOLVER_MANAGER_IPV6_REACHABILITY_CHECK', 'HOST_RESOLVER_MANAGER_TASK_SEQUENCE_CREATED', 'DNS_CONFIG_CHANGED'].includes(e.ten)).length
+      : undefined,
   };
 }
 
