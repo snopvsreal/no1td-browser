@@ -1,0 +1,123 @@
+"""App desktop: pywebview (WebView2) không viền, thanh tiêu đề vẽ bằng HTML (như dytool). Máy chủ chạy trong luồng."""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+import urllib.request
+
+import uvicorn
+import webview
+
+from . import APP_NAME, paths
+
+URL = ""
+APP_ID = "no1td.browser"
+
+
+class WindowApi:
+    def __init__(self):
+        self._window = None
+
+    def win(self, act: str):
+        from . import winchrome
+        w = self._window
+        if act == "min":
+            w.minimize()
+        elif act == "max":
+            w.restore() if winchrome.is_maximized(w.native) else w.maximize()
+        elif act == "close":
+            w.destroy()
+
+
+def _serve(port: int) -> None:
+    from .web.app import create_app
+    cfg = uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_level="warning", access_log=False)
+    uvicorn.Server(cfg).run()
+
+
+def _wait(url: str, sec: float = 30) -> bool:
+    end = time.time() + sec
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(url + "/partials/rev", timeout=1)
+            return True
+        except Exception:
+            time.sleep(0.15)
+    return False
+
+
+def _already(url: str) -> bool:
+    try:
+        urllib.request.urlopen(url + "/partials/rev", timeout=0.6)
+        return True
+    except Exception:
+        return False
+
+
+def _frameless(window, url: str) -> None:
+    try:
+        from System import Action
+        from . import winchrome
+        window.events.loaded.wait(20)
+        form = window.native
+        for _ in range(50):
+            if form is not None:
+                break
+            time.sleep(0.1)
+            form = window.native
+        form.Invoke(Action(lambda: (winchrome.install(form), winchrome.enable_drag_regions(form))))
+    except Exception as e:
+        print("Không bật được khung cửa sổ tự vẽ:", e, flush=True)
+    _wait(url)
+    window.load_url(url)
+
+
+def main() -> None:
+    global URL
+    for st in (sys.stdout, sys.stderr):
+        try:
+            st.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    from .web.app import PORT
+    URL = f"http://127.0.0.1:{PORT}"
+    if _already(URL):                   # app đã mở: không mở lần 2
+        import webbrowser
+        print("no1tdBrowser đang chạy", flush=True)
+        return
+    import ctypes
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    from . import profiles, rpa
+    threading.Thread(target=_serve, args=(PORT,), daemon=True, name="server").start()
+    rpa.scheduler()
+    w, h = 1440, 880
+    try:
+        s = webview.screens[0]
+        w, h = max(min(1680, int(s.width * 0.9)), min(1200, s.width)), max(min(1050, int(s.height * 0.88)), min(720, s.height))
+    except Exception:
+        pass
+    api = WindowApi()
+    win = webview.create_window(APP_NAME, html='<body style="margin:0;background:#f2f3f1"></body>', width=w, height=h,
+                                min_size=(960, 600), background_color="#f2f3f1", frameless=True, easy_drag=False,
+                                text_select=True, js_api=api)
+    api._window = win
+
+    def closing():
+        try:
+            n = len(profiles.running_ids())
+        except Exception:
+            n = 0
+        if n:
+            ok = win.create_confirmation_dialog("Thoát no1tdBrowser", f"Đang mở {n} hồ sơ. Đóng tất cả và thoát?")
+            if not ok:
+                return False
+            profiles.close_all()
+        return True
+    win.events.closing += closing
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.start(_frameless, (win, URL), private_mode=False, storage_path=str(paths.DATA / "webview"))
+
+
+if __name__ == "__main__":
+    main()

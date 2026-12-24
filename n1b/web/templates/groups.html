@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block main %}
+<div class="page">
+  <form class="bar" hx-post="/groups/add" hx-swap="none">
+    <input type="text" name="name" placeholder="Tên nhóm mới" maxlength="60" style="width:280px" aria-label="Tên nhóm mới">
+    <button class="btn pri">{{ icon('plus', 16) }}Thêm nhóm</button>
+  </form>
+  <div class="tbl-wrap" id="gtable" style="margin-top:12px" data-live hx-get="/groups" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#gtable" hx-swap="outerHTML">
+    <table class="t">
+      <thead><tr><th>Nhóm</th><th style="width:250px">Màu</th><th style="width:130px">Hồ sơ</th><th class="c-act" style="width:80px"></th></tr></thead>
+      <tbody>
+      {% for g in rows %}{% set col = gcolor(g.id, g.color) %}
+      <tr>
+        <td><div class="pname"><i class="gdot" style="--g:{{ col }};width:12px;height:12px;margin:0"></i><input type="text" class="quiet" style="flex:1;font-weight:500" name="name" value="{{ g.name }}" maxlength="60" aria-label="Tên nhóm" hx-post="/groups/{{ g.id }}/rename" hx-trigger="change" hx-swap="none"></div></td>
+        <td><div class="swatches">{% for c in gcolors %}<button type="button" style="--g:{{ c }}"{% if c == col %} class="on"{% endif %} hx-post="/groups/{{ g.id }}/color" hx-vals='{"color":"{{ c }}"}' hx-swap="none" aria-label="Màu {{ loop.index }} cho {{ g.name }}"></button>{% endfor %}</div></td>
+        <td><a href="/?group={{ g.id }}">{{ g.n }} hồ sơ</a></td>
+        <td class="c-act"><button class="btn sm ghost icon danger" hx-post="/groups/{{ g.id }}/delete" hx-swap="none" title="Xoá nhóm" aria-label="Xoá nhóm {{ g.name }}" hx-confirm="Xoá nhóm {{ g.name }}? {{ g.n }} hồ sơ trong nhóm vẫn còn, chuyển về Chưa chia nhóm." data-ok="Xoá nhóm">{{ icon('trash', 16) }}</button></td>
+      </tr>
+      {% endfor %}
+      <tr><td><div class="pname muted"><i class="gdot" style="width:12px;height:12px;margin:0"></i><span style="padding-left:11px">Chưa chia nhóm</span></div></td><td></td><td><a href="/?group=none">{{ free }} hồ sơ</a></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

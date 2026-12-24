@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, os_icon %}
+{% block main %}
+<div class="page">
+  <div class="tabs">
+    {% for k, v in oses.items() %}<a class="tab{% if k == os_key %} on{% endif %}" href="/fingerprints?os={{ k }}">{{ os_icon(k, 14) }}{{ v[0] }}</a>{% endfor %}
+    <span class="sp"></span>
+    <label class="search" style="width:280px">{{ icon('search', 16) }}<input type="search" placeholder="Tên máy, GPU, độ phân giải" data-fpq data-search aria-label="Lọc mẫu máy"></label>
+  </div>
+  {% if rows %}
+  <div class="tbl-wrap">
+    <table class="t">
+      <thead><tr><th>Mẫu máy</th><th class="c-last" style="width:28%">GPU</th><th class="c-last" style="width:100px">CPU</th><th class="c-last" style="width:90px">RAM</th><th class="c-status" style="width:130px">Màn hình</th><th class="c-act" style="width:140px"></th></tr></thead>
+      <tbody>
+      {% for t in rows %}
+      <tr data-fpn="{{ (t.name ~ ' ' ~ t.gpu ~ ' ' ~ t.screen)|lower }}"><td><div class="pname"><b style="font-weight:500">{{ t.name }}</b></div></td>
+        <td class="c-last" title="{{ t.gpu }}">{{ t.gpu }}</td><td class="c-last num">{{ t.cpu ~ ' nhân' if t.cpu }}</td><td class="c-last num">{{ t.ram ~ ' GB' if t.ram }}</td><td class="c-status num">{{ t.screen }}</td>
+        <td class="c-act"><form hx-post="/fingerprints/use" hx-swap="none"><input type="hidden" name="template" value="{{ t.name }}"><input type="hidden" name="os_key" value="{{ os_key }}"><button class="btn sm">{{ icon('plus', 14) }}Tạo hồ sơ</button></form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="empty" data-fp0 hidden><h3>Không có mẫu máy khớp</h3></div>
+  <div class="foot"><span data-fpc>{{ rows|length }} mẫu máy</span></div>
+  {% else %}<div class="empty"><span class="win">{{ icon('finger', 24) }}</span><h3>Chưa có mẫu máy</h3><a class="btn pri" href="/settings?tab=engine">Tải no1tdBrowser</a></div>{% endif %}
+</div>
+<script>
+(function () { var q = document.querySelector("[data-fpq]"), c = document.querySelector("[data-fpc]"); if (!q || !c) return;
+  q.oninput = function () { var w = q.value.toLowerCase().trim().split(/\s+/), n = 0; document.querySelectorAll("[data-fpn]").forEach(function (r) { r.hidden = !w.every(function (x) { return r.dataset.fpn.indexOf(x) >= 0; }); n += !r.hidden; });
+    c.textContent = n + " mẫu máy"; document.querySelector("[data-fp0]").hidden = n > 0; document.querySelector(".tbl-wrap").hidden = !n; }; })();
+</script>
+{% endblock %}

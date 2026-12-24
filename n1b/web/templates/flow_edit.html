@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block top %}<a class="btn sm ghost icon" href="/flows" title="Quay lại" aria-label="Quay lại">{{ icon('back', 16) }}</a><h1>{{ f.name if f else 'Quy trình mới' }}</h1>{% endblock %}
+{% block main %}
+<div class="fe" id="fe" data-id="{{ f.id if f else '' }}">
+  <aside class="fe-pal">
+    <div class="ed-sec" style="padding:4px 8px 6px">Thêm bước</div>
+    {% for k, v in steps.items() %}<button class="fe-add" type="button" data-add="{{ k }}">{{ icon('plus', 14) }}{{ v[0] }}</button>{% endfor %}
+  </aside>
+  <section class="fe-list">
+    <div class="bar" style="padding:12px 16px;border-bottom:1px solid var(--line)">
+      <input type="text" id="fe-name" value="{{ f.name if f else '' }}" placeholder="Tên quy trình" style="flex:1;min-width:120px;max-width:420px" aria-label="Tên quy trình">
+      <button class="btn pri" type="button" data-save style="margin-left:auto" title="Ctrl S">Lưu quy trình</button>
+    </div>
+    <ol id="fe-steps"></ol>
+    <div class="empty" id="fe-empty" hidden><span class="win">{{ icon('flow', 24) }}</span><h3>Thêm bước đầu tiên</h3></div>
+  </section>
+  <aside class="fe-prop">
+    <div id="fe-props"></div>
+    <div class="ed-sec">Chạy thử</div>
+    <form id="fe-run" hx-post="/flows/{{ f.id if f else '_' }}/run" hx-swap="none">
+      <input type="hidden" name="ids">
+      <div style="max-height:220px;overflow:auto;display:grid;gap:4px;margin:6px 0 10px">
+        {% for p in profs %}<label class="ck"><input type="checkbox" class="chk fe-p" value="{{ p.id }}">{{ p.name }}{% if p.running %} <span class="dot run"></span>{% endif %}</label>
+        {% else %}<span class="muted small">Chưa có hồ sơ no1tdBrowser</span>{% endfor %}
+      </div>
+      <div class="row" style="grid-template-columns:110px 1fr"><label for="flow_edit-parallel">Chạy song song</label><div class="ctl"><input id="flow_edit-parallel" type="number" name="parallel" value="1" min="1" max="10" style="width:80px"></div></div>
+      <label class="sw" style="margin:4px 0 10px"><input type="checkbox" name="close_after" value="1"><i></i>Đóng hồ sơ khi xong</label>
+      <button class="btn" style="width:100%" {% if not f %}disabled title="Lưu quy trình trước"{% endif %}>{{ icon('play', 16) }}Chạy</button>
+    </form>
+  </aside>
+</div>
+<style>
+.fe { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr) 340px; }
+@media (max-width: 1100px) { .fe { grid-template-columns: 184px minmax(0, 1fr) 256px; } }
+@media (max-width: 760px) { .fe { grid-template-columns: minmax(0, 1fr); overflow: auto; display: block; } .fe-pal { grid-template-columns: 1fr 1fr; border-right: 0; } .fe-pal .ed-sec { grid-column: 1 / -1; } .fe-list { min-height: 320px; border-block: 1px solid var(--line); } .fe-prop { border-left: 0; } }
+.fe-pal { border-right: 1px solid var(--line); padding: 12px; overflow: auto; display: grid; align-content: start; gap: 2px; background: var(--sunken); }
+.fe { min-width: 0; }
+.fe-add { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; background: none; color: var(--t1); font: 13px var(--font); cursor: pointer; text-align: left; }
+.fe-add:hover { background: var(--hover); }
+.fe-list { display: flex; flex-direction: column; min-height: 0; }
+#fe-steps { list-style: none; margin: 0; padding: 12px 16px; overflow: auto; flex: 1; counter-reset: st; }
+#fe-steps li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); margin-bottom: 8px; background: var(--surface); cursor: pointer; counter-increment: st; }
+#fe-steps li::before { content: counter(st); width: 24px; color: var(--t3); font-size: 12px; text-align: right; flex: none; }
+#fe-steps li.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+#fe-steps li .nm { font-weight: 500; }
+#fe-steps li .ds { color: var(--t3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+#fe-steps li .gr { cursor: grab; color: var(--t3); }
+#fe-steps li.drag { opacity: .4; }
+.fe-prop { border-left: 1px solid var(--line); padding: 12px 16px; overflow: auto; }
+#fe-props label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--t2); }
+#fe-props input, #fe-props textarea { width: 100%; }
+</style>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var root = document.getElementById("fe"); if (!root || root.__n1b) return; root.__n1b = true;
+  var DEF = {{ steps|tojson }}, G = {grip: {{ icon("grip", 16)|string|tojson }}, up: {{ icon("up", 14)|string|tojson }}, down: {{ icon("down", 14)|string|tojson }}, x: {{ icon("x", 14)|string|tojson }}};
+  var steps = {{ (f.steps_l if f else [])|tojson }}, sel = -1, fid = root.dataset.id;
+  var ol = document.getElementById("fe-steps"), props = document.getElementById("fe-props");
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function desc(s) { return DEF[s.t][1].map(function (f) { return s[f[0]]; }).filter(Boolean).join(", "); }
+  function draw() {
+    ol.innerHTML = steps.map(function (s, i) {
+      return '<li draggable="true" data-i="' + i + '"' + (i === sel ? ' class="on"' : "") + '><span class="gr">' + G.grip + '</span><span class="nm">' + esc(DEF[s.t][0]) + '</span><span class="ds">' + esc(desc(s)) +
+        '</span><button class="btn sm ghost icon" type="button" data-up title="Lên" aria-label="Lên">' + G.up + '</button><button class="btn sm ghost icon" type="button" data-dn title="Xuống" aria-label="Xuống">' + G.down + '</button><button class="btn sm ghost icon danger" type="button" data-del title="Xoá bước" aria-label="Xoá bước">' + G.x + '</button></li>';
+    }).join("");
+    document.getElementById("fe-empty").hidden = steps.length > 0; ol.hidden = !steps.length;
+    if (sel < 0 || !steps[sel]) { props.innerHTML = ''; return; }
+    var s = steps[sel];
+    props.innerHTML = '<div class="ed-sec" style="margin-top:0;padding-top:4px">Bước ' + (sel + 1) + ': ' + esc(DEF[s.t][0]) + '</div>' +
+      DEF[s.t][1].map(function (f) { var big = f[0] === "code" || f[0] === "text";
+        return '<label>' + esc(f[1]) + (big ? '<textarea rows="4" data-k="' + f[0] + '" placeholder="' + esc(f[2]) + '">' + esc(s[f[0]] || "") + '</textarea>'
+          : '<input type="text" data-k="' + f[0] + '" value="' + esc(s[f[0]] || "") + '" placeholder="' + esc(f[2]) + '">') + '</label>'; }).join("") ||
+      '<div class="muted small">Bước này không cần cài đặt</div>';
+  }
+  root.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-add]");
+    if (a) { var s = { t: a.dataset.add }; DEF[s.t][1].forEach(function (f) { s[f[0]] = /^\d+$/.test(f[2]) ? f[2] : ""; });
+      steps.splice(sel >= 0 ? sel + 1 : steps.length, 0, s); sel = sel >= 0 ? sel + 1 : steps.length - 1; draw(); return; }
+    var li = e.target.closest("#fe-steps li"); if (!li) return;
+    var i = +li.dataset.i;
+    if (e.target.closest("[data-del]")) { steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); }
+    else if (e.target.closest("[data-up]") && i > 0) { steps.splice(i - 1, 0, steps.splice(i, 1)[0]); sel = i - 1; }
+    else if (e.target.closest("[data-dn]") && i < steps.length - 1) { steps.splice(i + 1, 0, steps.splice(i, 1)[0]); sel = i + 1; }
+    else sel = i;
+    draw();
+  });
+  props.addEventListener("input", function (e) { var k = e.target.dataset.k; if (k && steps[sel]) { steps[sel][k] = e.target.value;
+    var d = ol.querySelector('li[data-i="' + sel + '"] .ds'); if (d) d.textContent = desc(steps[sel]); } });
+  var dragI = -1;
+  ol.addEventListener("dragstart", function (e) { var li = e.target.closest("li"); dragI = +li.dataset.i; li.classList.add("drag"); });
+  ol.addEventListener("dragover", function (e) { e.preventDefault(); });
+  ol.addEventListener("drop", function (e) { e.preventDefault(); var li = e.target.closest("li"); if (!li || dragI < 0) return;
+    var to = +li.dataset.i; steps.splice(to, 0, steps.splice(dragI, 1)[0]); sel = to; dragI = -1; draw(); });
+  root.querySelector("[data-save]").onclick = function () {
+    htmx.ajax("POST", "/flows/save", { values: { id: fid, name: document.getElementById("fe-name").value, steps: JSON.stringify(steps) }, swap: "none" });
+  };
+  document.body.addEventListener("n1b-flow", function (e) {
+    var id = e.detail.value || e.detail; if (!fid && id) { fid = id; root.dataset.id = id; history.replaceState(null, "", "/flows/" + id);
+      var f = document.getElementById("fe-run"); f.setAttribute("hx-post", "/flows/" + id + "/run"); htmx.process(f); f.querySelector("button").disabled = false; }
+  });
+  document.getElementById("fe-run").addEventListener("htmx:configRequest", function (e) {
+    e.detail.parameters.ids = Array.from(document.querySelectorAll(".fe-p:checked")).map(function (b) { return b.value; }).join(",");
+  });
+  draw();
+})();
+</script>
+{% endblock %}

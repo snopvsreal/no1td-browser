@@ -1,0 +1,440 @@
+"""Hồ sơ: tạo (đơn / hàng loạt), sửa, nhân bản, nhóm, thẻ, ghim, thùng rác 30 ngày, mở / đóng, nhập / xuất."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import threading
+import time
+
+from . import db, engines, extensions, fp, paths, proxies
+from .engines import EngineError
+
+TRASH_DAYS = 30
+_sessions: dict[str, engines.Session] = {}
+_opening: set[str] = set()
+_lock = threading.Lock()
+
+
+class ProfileError(RuntimeError):
+    pass
+
+
+def valid_id(pid) -> bool:
+    return isinstance(pid, str) and bool(re.fullmatch(r"[0-9a-f]{32}", pid))
+
+
+def _row(r: dict | None) -> dict | None:
+    if not r:
+        return None
+    for k, d in (("tags", []), ("settings", {})):
+        try:
+            r[k + "_d" if k == "settings" else k + "_l"] = json.loads(r.get(k) or json.dumps(d))
+        except ValueError:
+            r[k + "_d" if k == "settings" else k + "_l"] = d
+    return r
+
+
+def get(pid: str) -> dict | None:
+    if not valid_id(pid):
+        return None
+    return _row(db.one("SELECT * FROM profiles WHERE id=?", (pid,)))
+
+
+SORTS = {"default": "pinned DESC, seq DESC", "name": "name COLLATE NOCASE", "name_desc": "name COLLATE NOCASE DESC",
+         "created": "created DESC", "created_old": "created", "last_run": "last_run DESC NULLS LAST",
+         "status": "pinned DESC, seq DESC"}
+
+
+def listing(group: str = "", q: str = "", sort: str = "default", tab: str = "all", tag: str = "",
+            engine: str = "", filters: list[dict] | None = None, trash: bool = False) -> list[dict]:
+    sql = "SELECT p.*, g.name AS group_name, g.color AS group_color, x.ip AS proxy_ip, x.status AS proxy_status, x.ms AS proxy_ms, x.country AS proxy_cc, x.url AS proxy_url, " \
+          "x.label AS proxy_label, x.kind AS proxy_kind, x.city AS proxy_city, x.scheme AS proxy_scheme FROM profiles p LEFT JOIN groups g ON g.id=p.group_id " \
+          "LEFT JOIN proxies x ON x.id=p.proxy_id WHERE "
+    sql += "p.deleted_at IS NOT NULL" if trash else "p.deleted_at IS NULL"
+    args: list = []
+    if group == "none":
+        sql += " AND p.group_id IS NULL"
+    elif group.isdecimal():
+        sql += " AND p.group_id=?"
+        args.append(int(group))
+    if engine in fp.ENGINES:
+        sql += " AND p.engine=?"
+        args.append(engine)
+    if tab == "pinned":
+        sql += " AND p.pinned=1"
+    if tag:
+        sql += " AND p.tags LIKE ?"
+        args.append(f'%"{tag}"%')
+    if q:
+        sql += " AND (p.name LIKE ? OR p.id LIKE ? OR p.notes LIKE ? OR p.tags LIKE ? OR g.name LIKE ? " \
+               "OR x.url LIKE ? OR x.ip LIKE ? OR p.last_ip LIKE ? OR p.seq = ?)"
+        args += [f"%{q}%"] * 8 + [int(q) if q.isdecimal() and len(q) < 10 else -1]
+    for f in filters or []:                         # tìm nâng cao: {field, op: has|not|empty, value}
+        col = {"name": "p.name", "notes": "p.notes", "tags": "p.tags", "proxy": "x.url", "group": "g.name",
+               "id": "p.id"}.get(f.get("field"))
+        if not col:
+            continue
+        if f.get("op") == "empty":
+            sql += f" AND ({col} IS NULL OR {col}='' OR {col}='[]')"
+        elif f.get("op") == "not":
+            sql += f" AND ({col} IS NULL OR {col} NOT LIKE ?)"
+            args.append(f"%{f.get('value', '')}%")
+        else:
+            sql += f" AND {col} LIKE ?"
+            args.append(f"%{f.get('value', '')}%")
+    sql += " ORDER BY " + ("p.deleted_at DESC" if trash else "p." + SORTS.get(sort, SORTS["default"]).replace(", ", ", p."))
+    rows = [_row(r) for r in db.q(sql, args)]
+    run = running_ids()
+    for r in rows:
+        r["running"] = r["id"] in run
+        r["opening"] = r["id"] in _opening
+    if tab == "running":
+        rows = [r for r in rows if r["running"] or r["opening"]]
+    if sort == "status":
+        rows.sort(key=lambda r: (not (r["running"] or r["opening"]),))
+    return rows
+
+
+def counts() -> dict:
+    d = db.one("SELECT COUNT(*) n, SUM(pinned) p FROM profiles WHERE deleted_at IS NULL") or {}
+    t = db.one("SELECT COUNT(*) n FROM profiles WHERE deleted_at IS NOT NULL") or {}
+    return {"all": d.get("n") or 0, "pinned": d.get("p") or 0, "running": len(running_ids()), "trash": t.get("n") or 0}
+
+
+def all_tags() -> list[str]:
+    tags: set[str] = set()
+    for r in db.q("SELECT tags FROM profiles WHERE deleted_at IS NULL AND tags != '[]'"):
+        try:
+            tags.update(json.loads(r["tags"]))
+        except ValueError:
+            pass
+    return sorted(tags, key=str.lower)
+
+
+def _tags(v) -> list[str]:
+    if isinstance(v, str):
+        v = re.split(r"[,\n]", v)
+    out = []
+    for t in v or []:
+        t = " ".join(str(t).split())[:30]
+        if t and t not in out:
+            out.append(t)
+    return out[:20]
+
+
+def _group(v) -> int | None:
+    try:
+        g = int(v)
+    except (TypeError, ValueError):
+        return None
+    return g if db.one("SELECT id FROM groups WHERE id=?", (g,)) else None
+
+
+def create(name: str, engine: str = "chromium", os_key: str = "windows", group_id=None, tags=None, notes: str = "",
+           proxy_id: str = "", settings: dict | None = None, template: str = "", cookies: str = "") -> str:
+    engine = engine if engine in fp.ENGINES else "chromium"
+    if os_key not in fp.OS_CHOICES or engine not in fp.OS_CHOICES[os_key][1]:
+        os_key = "windows"
+    mod = engines.get(engine)
+    try:
+        pid = mod.create(os_key, template)
+    except EngineError:
+        raise
+    except Exception as e:
+        raise ProfileError(f"Không tạo được hồ sơ: {e}") from e
+    seq = ((db.one("SELECT MAX(seq) m FROM profiles") or {}).get("m") or 0) + 1
+    name = " ".join((name or "").split())[:80] or f"Hồ sơ {seq}"
+    db.ex("INSERT INTO profiles(id, name, engine, os, group_id, tags, notes, proxy_id, settings, created, seq) "
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          (pid, name, engine, os_key, _group(group_id), json.dumps(_tags(tags), ensure_ascii=False),
+           (notes or "")[:2000], proxy_id if proxies.get(proxy_id) else "",
+           json.dumps(fp.merged(settings), ensure_ascii=False), time.time(), seq))
+    if cookies.strip():
+        set_pending_cookies(pid, cookies)
+    db.log(f"Tạo hồ sơ {name} ({fp.ENGINES[engine]}, {fp.OS_CHOICES[os_key][0]})", profile_id=pid)
+    return pid
+
+
+def create_bulk(count: int, base: str, engine: str, os_key: str, group_id=None, tags=None, settings=None,
+                proxy_ids: list[str] | None = None, start: int = 1) -> list[str]:
+    ids = []
+    width = max(2, len(str(start + count - 1)))
+    for i in range(count):
+        px = proxy_ids[i % len(proxy_ids)] if proxy_ids else ""
+        ids.append(create(f"{base} {str(start + i).zfill(width)}".strip(), engine, os_key, group_id, tags, "",
+                          px, settings))
+    return ids
+
+
+def update(pid: str, **f) -> None:
+    p = get(pid)
+    if not p:
+        raise ProfileError("Không có hồ sơ này")
+    sets, args = [], []
+    if "name" in f:
+        sets.append("name=?")
+        args.append(" ".join((f["name"] or "").split())[:80] or p["name"])
+    if "group_id" in f:
+        sets.append("group_id=?")
+        args.append(_group(f["group_id"]))
+    if "tags" in f:
+        sets.append("tags=?")
+        args.append(json.dumps(_tags(f["tags"]), ensure_ascii=False))
+    if "notes" in f:
+        sets.append("notes=?")
+        args.append((f["notes"] or "")[:2000])
+    if "proxy_id" in f:
+        sets.append("proxy_id=?")
+        args.append(f["proxy_id"] if f["proxy_id"] and proxies.get(f["proxy_id"]) else "")
+    if "settings" in f:
+        sets.append("settings=?")
+        args.append(json.dumps(fp.clean(f["settings"], p["engine"]), ensure_ascii=False))
+    if "pinned" in f:
+        sets.append("pinned=?")
+        args.append(1 if f["pinned"] else 0)
+    if "os" in f and f["os"] in fp.OS_CHOICES and p["engine"] in fp.OS_CHOICES[f["os"]][1] and f["os"] != p["os"]:
+        sets.append("os=?")
+        args.append(f["os"])
+        engines.get(p["engine"]).regenerate(pid, f["os"])
+    if sets:
+        db.ex(f"UPDATE profiles SET {', '.join(sets)} WHERE id=?", (*args, pid))
+
+
+def regenerate(pid: str, template: str = "") -> None:
+    p = get(pid)
+    if not p:
+        raise ProfileError("Không có hồ sơ này")
+    if is_running(pid):
+        raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi dấu vân tay")
+    engines.get(p["engine"]).regenerate(pid, p["os"], template)
+    db.log(f"Dấu vân tay mới cho {p['name']}", profile_id=pid)
+
+
+def clone(pid: str, n: int = 1) -> list[str]:
+    p = get(pid)
+    if not p:
+        raise ProfileError("Không có hồ sơ này")
+    out = []
+    for i in range(max(1, min(50, n))):
+        new = db.new_id()
+        engines.get(p["engine"]).clone_files(pid, new)
+        seq = ((db.one("SELECT MAX(seq) m FROM profiles") or {}).get("m") or 0) + 1
+        db.ex("INSERT INTO profiles(id, name, engine, os, group_id, tags, notes, proxy_id, settings, created, seq) "
+              "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+              (new, f"{p['name']} (bản sao{'' if n == 1 else ' ' + str(i + 1)})"[:80], p["engine"], p["os"],
+               p["group_id"], p["tags"], p["notes"], p["proxy_id"], p["settings"], time.time(), seq))
+        out.append(new)
+    return out
+
+
+def rename_bulk(ids: list[str], base: str, start: int = 1) -> None:
+    width = max(2, len(str(start + len(ids) - 1)))
+    for i, pid in enumerate(ids):
+        update(pid, name=f"{base} {str(start + i).zfill(width)}".strip())
+
+
+def trash(ids: list[str]) -> int:
+    n = 0
+    for pid in ids:
+        if is_running(pid):
+            close(pid)
+        n += db.ex("UPDATE profiles SET deleted_at=? WHERE id=? AND deleted_at IS NULL", (time.time(), pid)) or 0
+    return n
+
+
+def restore(ids: list[str]) -> int:
+    return sum(db.ex("UPDATE profiles SET deleted_at=NULL WHERE id=?", (pid,)) or 0 for pid in ids)
+
+
+def purge(ids: list[str]) -> int:
+    n = 0
+    for pid in ids:
+        if not valid_id(pid) or not db.one("SELECT 1 FROM profiles WHERE id=? AND deleted_at IS NOT NULL", (pid,)):
+            continue                      # chỉ xoá hẳn hồ sơ đã ở thùng rác
+        if is_running(pid):
+            close(pid)
+        shutil.rmtree(paths.PROFILES / pid, ignore_errors=True)
+        n += db.ex("DELETE FROM profiles WHERE id=?", (pid,)) or 0
+    return n
+
+
+def purge_old() -> None:
+    old = [r["id"] for r in db.q("SELECT id FROM profiles WHERE deleted_at < ?", (time.time() - TRASH_DAYS * 86400,))]
+    if old:
+        purge(old)
+
+
+def clear_cache(pid: str) -> None:
+    if is_running(pid):
+        raise ProfileError("Đóng hồ sơ trước khi xoá bộ nhớ đệm")
+    d = paths.PROFILES / pid
+    for sub in ("Default/Cache", "Default/Code Cache", "Default/GPUCache", "Default/Service Worker/CacheStorage",
+                "GrShaderCache", "ShaderCache", "ud/cache2", "ud/startupCache"):
+        shutil.rmtree(d / sub, ignore_errors=True)
+
+
+def clear_cookies(pid: str) -> None:
+    if is_running(pid):
+        raise ProfileError("Đóng hồ sơ trước khi xoá cookie")
+    d = paths.PROFILES / pid
+    for f in ("Default/Cookies", "Default/Cookies-journal", "Default/Network/Cookies",
+              "Default/Network/Cookies-journal", "ud/cookies.sqlite", "ud/cookies.sqlite-wal"):
+        (d / f).unlink(missing_ok=True)
+
+
+def size_mb(pid: str) -> float:
+    total = 0
+    for f in (paths.PROFILES / pid).rglob("*"):
+        try:
+            if f.is_file():
+                total += f.stat().st_size
+        except OSError:
+            pass
+    return round(total / 1048576, 1)
+
+
+# ---------------- cookie nhập lúc mở lần đầu ----------------
+
+def set_pending_cookies(pid: str, text: str) -> int:
+    from .cookies import parse
+    items = parse(text)
+    (paths.PROFILES / pid).mkdir(parents=True, exist_ok=True)
+    (paths.PROFILES / pid / "pending_cookies.json").write_text(json.dumps(items), "utf-8")
+    return len(items)
+
+
+# ---------------- mở / đóng ----------------
+
+def running_ids() -> set[str]:
+    with _lock:
+        dead = [k for k, s in _sessions.items() if not s.alive()]
+        for k in dead:
+            _sessions.pop(k, None)
+        ids = set(_sessions)
+    for r in db.q("SELECT id, engine FROM profiles WHERE deleted_at IS NULL"):
+        if r["id"] not in ids and engines.get(r["engine"]).running(r["id"]):
+            ids.add(r["id"])
+    return ids
+
+
+def is_running(pid: str) -> bool:
+    return pid in running_ids()
+
+
+def session(pid: str) -> engines.Session | None:
+    with _lock:
+        return _sessions.get(pid)
+
+
+def open_(pid: str, headless: bool = False, robot: bool = False) -> engines.Session:
+    """robot=True: Quy trình / API mở để điều khiển (chỉ nhân Chrome gốc phân biệt, xem engines/chrome_goc.py)."""
+    p = get(pid)
+    if not p or p["deleted_at"]:
+        raise ProfileError("Không có hồ sơ này")
+    with _lock:
+        if pid in _sessions and _sessions[pid].alive():
+            if robot and p["engine"] == "chrome" and not _sessions[pid].endpoint:
+                raise ProfileError(f"{p['name']} đang mở tay — đóng lại để robot tự mở")
+            return _sessions[pid]
+        if pid in _opening:
+            raise ProfileError(f"{p['name']} đang mở")
+        _opening.add(pid)
+    try:
+        mod = engines.get(p["engine"])
+        if not mod.installed():
+            raise ProfileError(f"Chưa tải nhân {fp.ENGINES[p['engine']]} — vào Cài đặt › Nhân trình duyệt")
+        url = None
+        if p["proxy_id"]:
+            url = proxies.resolve(p["proxy_id"])
+            try:
+                proxies.reachable(url)
+            except proxies.ProxyError:
+                if (proxies.get(p["proxy_id"]) or {}).get("kind") != "api":
+                    raise
+                url = proxies.resolve(p["proxy_id"], force=True)
+                proxies.reachable(url)
+        exts = extensions.paths_for(p)
+        kw = {"robot": robot} if p["engine"] == "chrome" else {}
+        s = mod.launch(pid, p["settings_d"], url, exts, headless=headless, **kw)
+        with _lock:
+            _sessions[pid] = s
+        db.ex("UPDATE profiles SET last_run=? WHERE id=?", (time.time(), pid))
+        db.log(f"Mở {p['name']}", profile_id=pid)
+        threading.Thread(target=_after_open, args=(pid, s, url), daemon=True).start()
+        return s
+    except (EngineError, proxies.ProxyError) as e:
+        db.log(f"Không mở được {p['name']}: {e}", "error", pid)
+        raise ProfileError(str(e)) from e
+    finally:
+        with _lock:
+            _opening.discard(pid)
+
+
+def _after_open(pid: str, s, url: str | None) -> None:
+    """Sau khi mở: nạp cookie chờ sẵn (chỉ Chromium qua CDP), ghi IP ra ngoài."""
+    pend = paths.PROFILES / pid / "pending_cookies.json"
+    if pend.exists() and getattr(s, "endpoint", ""):
+        try:
+            from .cookies import import_cdp
+            import_cdp(s.endpoint, json.loads(pend.read_text("utf-8")))
+            pend.unlink(missing_ok=True)
+        except Exception as e:
+            db.log(f"Không nạp được cookie: {e}", "warn", pid)
+    try:
+        g = proxies.probe(url)
+        db.ex("UPDATE profiles SET last_ip=?, last_country=? WHERE id=?", (g["ip"], g["cc"], pid))
+    except Exception:
+        pass
+
+
+def close(pid: str) -> None:
+    with _lock:
+        s = _sessions.pop(pid, None)
+    p = get(pid)
+    if s:
+        s.stop()
+    elif p and p["engine"] == "chrome":
+        engines.get("chrome").dong(pid)
+    else:
+        from .engines import chromium
+        if chromium.running(pid):
+            _close_external(pid)
+    if p:
+        db.log(f"Đóng {p['name']}", profile_id=pid)
+
+
+def _close_external(pid: str) -> None:
+    """Hồ sơ Chromium mở từ lần chạy app trước: đóng qua cổng CDP trong DevToolsActivePort."""
+    f = paths.PROFILES / pid / "DevToolsActivePort"
+    try:
+        port = int(f.read_text().splitlines()[0])
+        import urllib.request
+        ws = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=3).read())
+        from websockets.sync.client import connect
+        with connect(ws["webSocketDebuggerUrl"], open_timeout=3, max_size=None) as c:
+            c.send(json.dumps({"id": 1, "method": "Browser.close"}))
+    except Exception:
+        pass
+
+
+def close_all() -> None:
+    for pid in list(running_ids()):
+        close(pid)
+
+
+def endpoint(pid: str) -> str:
+    """Địa chỉ CDP của hồ sơ Chromium đang chạy (cả khi mở từ lần chạy app trước)."""
+    s = session(pid)
+    if s and s.endpoint and s.engine != "firefox":
+        # SDK trả ws://127.0.0.1:port/devtools/browser/…; danh sách tab, ảnh trang cần địa chỉ http cùng cổng
+        m = re.match(r"wss?://([^/]+)/", s.endpoint)
+        return f"http://{m.group(1)}" if m else s.endpoint
+    p = get(pid)
+    if not p or p["engine"] not in ("chromium", "chrome") or not is_running(pid):
+        return ""
+    try:
+        port = int((paths.PROFILES / pid / "DevToolsActivePort").read_text().splitlines()[0])
+        return f"http://127.0.0.1:{port}"
+    except (OSError, ValueError, IndexError):
+        return ""

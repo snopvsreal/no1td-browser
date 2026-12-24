@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% set secs = [('chung', 'Giao diện', 'sun'), ('engine', 'Trình duyệt', 'eng-chromium'), ('api', 'API và MCP', 'api'), ('keys', 'Phím tắt', 'kbd'), ('about', 'Thông tin', 'info')] %}
+{% block main %}
+<div class="set-wrap">
+  <nav class="set-nav" aria-label="Mục cài đặt">{% for k, v, ic in secs %}<a class="nav-i{% if tab == k %} on{% endif %}" title="{{ v }}" href="/settings?tab={{ k }}">{{ icon(ic) }}{{ v }}</a>{% endfor %}</nav>
+  <div class="set-body" id="set-body" {% if eng|selectattr('state', 'equalto', 'running')|list %}hx-get="/settings?tab={{ tab }}" hx-trigger="every 3s [!document.hidden]" hx-disinherit="hx-select hx-swap hx-target" hx-select="#set-body" hx-swap="outerHTML"{% endif %}>
+  <div class="set">
+  {% if tab == 'chung' %}
+    <h2>Giao diện</h2>
+    <div class="row top"><span class="lb">Màu</span><div class="ctl"><div class="themes" role="radiogroup" aria-label="Màu">
+      {% for k, v, a, b, c in [('light', 'Sáng', '#0f2422', '#ffffff', '#3fd0bd'), ('dark', 'Tối', '#0a1110', '#1f2724', '#3fd0bd'), ('auto', 'Theo Windows', '#0f2422', 'linear-gradient(90deg,#ffffff 34%,#1f2724 34%)', '#3fd0bd')] %}<label><input type="radio" name="theme" value="{{ k }}"><span class="pv" style="--a:{{ a }};--b:{{ b }};--c:{{ c }}"><i></i></span>{{ v }}</label>{% endfor %}
+    </div></div></div>
+    <div class="row"><span class="lb">Mật độ bảng</span><div class="ctl"><div class="seg" role="radiogroup"><label><input type="radio" name="density" value="normal"><span>Thoáng</span></label><label><input type="radio" name="density" value="compact"><span>Gọn</span></label></div></div></div>
+    <div class="row"><span class="lb">Ảnh xem trước cửa sổ</span><div class="ctl"><form hx-post="/settings/previews" hx-trigger="change" hx-swap="none"><label class="sw"><input type="checkbox" name="on" value="1" aria-label="Ảnh xem trước cửa sổ"{% if previews %} checked{% endif %}><i></i></label></form></div></div>
+    <h2>Dữ liệu</h2>
+    <div class="row"><span class="lb">Thư mục dữ liệu</span><div class="ctl"><code class="mono" style="overflow-wrap:anywhere">{{ data_dir }}</code><button class="btn sm" type="button" data-copy="{{ data_dir }}">{{ icon('copy', 14) }}Chép</button></div></div>
+  {% elif tab == 'engine' %}
+    <h2>Trình duyệt</h2>
+    {% for e in eng %}
+    <div class="eng"><span class="win{% if e.ok %} run{% endif %}">{{ icon('eng-' + e.key, 18) }}</span>
+      <div class="tx"><b>{{ e.name }}</b>{% if e.state == 'running' %}<span class="st"><i class="spin"></i>Đang tải</span>{% elif e.state and e.state.startswith('Lỗi') %}<span class="small err-t">{{ e.state }}</span>{% else %}<small>{{ (e.ver or 'Đã cài') if e.ok else ('Chưa có Google Chrome trên máy' if e.key == 'chrome' else 'Chưa tải') }}</small>{% endif %}</div>
+      {% if e.key == 'chrome' %}{% if not e.ok %}<a class="btn sm" href="https://www.google.com/chrome/" target="_blank" rel="noopener" hx-boost="false">Tải Chrome</a>{% else %}<span></span>{% endif %}{% elif e.state != 'running' %}<button class="btn sm{% if not e.ok %} pri{% endif %}" hx-post="/settings/engine/{{ e.key }}/install" hx-swap="none" hx-on::after-request="htmx.ajax('GET','/settings?tab=engine',{target:'body'})">{{ 'Cập nhật' if e.ok else 'Tải về' }}</button>{% else %}<span></span>{% endif %}
+    </div>
+    {% endfor %}
+  {% elif tab == 'api' %}
+    <h2>API trên máy này</h2>
+    <form hx-post="/settings/api" hx-swap="none">
+      <div class="row"><span class="lb">Bật API</span><div class="ctl"><label class="sw"><input type="checkbox" name="enabled" value="1" aria-label="Bật API"{% if api.enabled %} checked{% endif %} onchange="htmx.trigger(this.form,'submit')"><i></i></label></div></div>
+      <div class="row"><span class="lb">Địa chỉ</span><div class="ctl"><code class="mono">http://127.0.0.1:{{ port }}/api/v1</code><button class="btn sm" type="button" data-copy="http://127.0.0.1:{{ port }}/api/v1">{{ icon('copy', 14) }}Chép</button><a class="btn sm" href="/api/docs" hx-boost="false" target="_blank">Tài liệu API</a></div></div>
+      <div class="row"><span class="lb">API key</span><div class="ctl">{% if api.key %}<code class="mono">{{ api.key[:6] }}••••••••</code><button class="btn sm" type="button" data-copy="{{ api.key }}">{{ icon('copy', 14) }}Chép</button><button class="btn sm" name="regen" value="1">Đổi key</button><button class="btn sm ghost danger" name="key" value="-">Bỏ key</button>{% else %}<span class="muted">Chưa đặt</span><button class="btn sm" name="regen" value="1">Tạo key</button>{% endif %}</div></div>
+    </form>
+    <h2 style="margin-bottom:8px">Ví dụ gọi API</h2>
+    <pre class="code">GET  /api/v1/profiles?q=shop
+POST /api/v1/profiles/{id}/start
+POST /api/v1/profiles/{id}/stop
+POST /api/v1/profiles  {"name":"Shop 01","engine":"chromium","os":"windows"}{% if api.key %}
+X-API-Key: (key ở trên){% endif %}</pre>
+    {% set mcp = '{"mcpServers": {"no1tdBrowser": {"url": "http://127.0.0.1:' ~ port ~ '/mcp"}}}' %}
+    <h2 style="display:flex;align-items:center;margin-bottom:8px">MCP cho Claude, Cursor<button class="btn sm" type="button" style="margin-left:auto" data-copy="{{ mcp }}">{{ icon('copy', 14) }}Chép</button></h2>
+    <pre class="code">{{ mcp }}</pre>
+  {% elif tab == 'keys' %}
+    <h2>Phím tắt</h2>
+    <div class="keys">
+      {% for t, ks in [('Tìm hồ sơ, trang, lệnh', ['Ctrl', 'K']), ('Lọc trong trang', ['/']), ('Tạo hồ sơ', ['N']), ('Lên, xuống trong danh sách', ['↑', '↓']), ('Mở hồ sơ hoặc tới cửa sổ', ['Enter']), ('Xem chi tiết', ['I']), ('Chọn hồ sơ', ['Space']), ('Chọn một dải', ['Shift', 'Bấm']), ('Lưu', ['Ctrl', 'S']), ('Đóng, bỏ chọn', ['Esc']), ('Menu của hồ sơ', ['Chuột phải']), ('Phím tắt', ['?'])] %}<div>{{ t }}<span>{% for k in ks %}<kbd>{{ k }}</kbd>{% endfor %}</span></div>{% endfor %}
+    </div>
+  {% else %}
+    <h2>no1tdBrowser {{ version }}</h2>
+    <div class="row"><span class="lb">Nhân Chromium</span><div class="ctl">Dựa trên ShardX SDK (MIT)</div></div>
+    <div class="row"><span class="lb">Nhân Firefox</span><div class="ctl">Camoucat (MPL-2.0), camoucore (MIT)</div></div>
+    <div class="row"><span class="lb">Giao diện</span><div class="ctl">Be Vietnam Pro (OFL), htmx (BSD)</div></div>
+  {% endif %}
+  </div></div>
+</div>
+{% endblock %}

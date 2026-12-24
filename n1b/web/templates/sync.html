@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, os_icon, seg %}
+{% block top %}<h1>Đồng bộ thao tác</h1>{% if state.on %}<span class="st run"><span class="dot run"></span>Đang đồng bộ</span>{% endif %}{% endblock %}
+{% block main %}
+<div class="sync">
+  <div class="sync-l">
+    {% if rows %}
+    <div class="bar"><label class="sw" style="gap:8px"><input type="checkbox" class="chk" data-syncall style="position:static;opacity:1">Chọn tất cả</label><span class="muted" data-syncn></span></div>
+    <div class="gridv">
+      {% for p in rows %}{% set ok = p.engine == 'chromium' %}{% set master = state.master == p.id or (not state.master and loop.first) %}
+      <article class="tile run{% if master %} master{% endif %}" data-sync="{{ p.id }}" title="{{ '' if ok else 'Chỉ sắp xếp cửa sổ được, không đồng bộ thao tác' }}">
+        <header class="tile-h"><input type="checkbox" class="chk schk" value="{{ p.id }}"{% if not pre or p.id in pre or p.id in state.followers or p.id == state.master %} checked{% endif %} aria-label="Chọn {{ p.name }}"><b>{{ p.name }}</b>
+          {% if ok %}<button class="star" type="button" data-master title="Đặt làm cửa sổ chính" aria-label="Đặt {{ p.name }} làm cửa sổ chính" aria-pressed="{{ 'true' if master else 'false' }}">{{ icon('star', 16) }}<span>Chính</span></button>{% endif %}</header>
+        <div class="shot">{{ os_icon(p.os, 32) }}{% if previews and p.engine != 'firefox' %}<img alt="" data-shot="/profiles/{{ p.id }}/shot">{% endif %}</div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}<div class="empty"><span class="win">{{ icon('mirror', 24) }}</span><h3>Mở ít nhất 2 hồ sơ để đồng bộ</h3><a class="btn pri" href="/">Chọn hồ sơ để mở</a></div>{% endif %}
+  </div>
+  <aside class="sync-r">
+    <nav class="ed-tabs" role="tablist">{% for k, v in [('win', 'Cửa sổ'), ('sync', 'Đồng bộ'), ('text', 'Gõ chữ'), ('tab', 'Tab')] %}<button type="button" role="tab" class="tab{% if (state.on and k == 'sync') or (not state.on and k == 'win') %} on{% endif %}" data-stab="{{ k }}">{{ v }}</button>{% endfor %}</nav>
+    <form data-spanel="win"{% if state.on %} hidden{% endif %} hx-post="/sync/arrange" hx-swap="none">
+      <input type="hidden" name="ids">
+      <div class="monitor" aria-hidden="true"></div>
+      {{ seg('layout', {'grid': 'Lưới', 'cascade': 'Xếp tầng', 'stack': 'Chồng'}, 'grid') }}
+      <label class="fld"><span>Màn hình</span><select name="screen">{% for s in screens %}<option value="{{ loop.index0 }}">{{ s.name }}</option>{% endfor %}</select></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label class="fld" data-gridonly><span>Số cột</span><select name="cols"><option value="0">Tự tính</option>{% for i in range(1, 9) %}<option>{{ i }}</option>{% endfor %}</select></label>
+      <label class="fld" data-gridonly><span>Khoảng cách (px)</span><input type="number" name="gap" value="0" min="0" max="40"></label></div>
+      <button class="btn pri wide"{% if not rows %} disabled{% endif %}>{{ icon('grid', 16) }}Sắp xếp cửa sổ</button>
+    </form>
+    <form data-spanel="sync"{% if not state.on %} hidden{% endif %} hx-post="{{ '/sync/stop' if state.on else '/sync/start' }}" hx-swap="none">
+      <input type="hidden" name="ids"><input type="hidden" name="master">
+      {% for k, v in [('mouse', 'Chuột'), ('keys', 'Bàn phím'), ('scroll', 'Cuộn trang')] %}<label class="sw"><input type="checkbox" name="{{ k }}" value="1" checked{% if state.on %} disabled{% endif %}><i></i>{{ v }}</label>{% endfor %}
+      {% if state.err %}<div class="note" style="margin:0">{{ state.err }}</div>{% endif %}
+      {% if state.on %}<button class="btn danger wide">{{ icon('stop', 16) }}Dừng đồng bộ</button>
+      {% else %}<button class="btn pri wide"{% if rows|length < 2 %} disabled title="Mở ít nhất 2 hồ sơ"{% endif %}>{{ icon('play', 16) }}Bắt đầu đồng bộ</button>{% endif %}
+    </form>
+    <form data-spanel="text" hidden hx-post="/sync/text" hx-swap="none">
+      <input type="hidden" name="ids">
+      <label class="fld"><span>Cách gõ</span><select name="mode"><option value="same">Mọi cửa sổ giống nhau</option><option value="lines">Mỗi cửa sổ một dòng</option><option value="random">Mỗi cửa sổ một dòng ngẫu nhiên</option></select></label>
+      <label class="fld"><span>Nội dung</span><textarea name="text" rows="7"></textarea></label>
+      <label class="sw"><input type="checkbox" name="human" value="1"><i></i>Gõ từng phím</label><label class="sw"><input type="checkbox" name="clear" value="1"><i></i>Xoá chữ cũ trong ô</label>
+      <button class="btn pri wide"{% if not rows %} disabled{% endif %}>Gõ vào các cửa sổ</button>
+    </form>
+    <form data-spanel="tab" hidden hx-post="/sync/tabs" hx-swap="none">
+      <input type="hidden" name="ids">
+      <label class="fld"><span>Địa chỉ</span><input type="text" name="url" placeholder="https://"></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" name="act" value="goto">Đi tới</button><button class="btn" name="act" value="new">Mở tab mới</button><button class="btn" name="act" value="reload">Tải lại</button><button class="btn" name="act" value="close">Đóng tab này</button><button class="btn" name="act" value="close_others" style="grid-column:1/-1">Đóng các tab khác</button></div>
+    </form>
+  </aside>
+</div>
+<script>
+(function () {
+  var $$ = function (s) { return Array.from(document.querySelectorAll(s)); }, all = document.querySelector("[data-syncall]"), mon = document.querySelector(".monitor");
+  var picked = function () { return $$("input.schk:checked").map(function (b) { return b.value; }); };
+  function draw() {
+    var n = picked().length, t = $$("input.schk").length, c = document.querySelector("[data-syncn]"); if (c) c.textContent = n + " / " + t + " cửa sổ";
+    if (all) { all.checked = n && n === t; all.indeterminate = n > 0 && n < t; }
+    var f = document.querySelector("[data-spanel=win]"), k = f.layout.value, m = Math.max(1, n), cols = +f.cols.value || Math.ceil(Math.sqrt(m)), rows = Math.ceil(m / cols), g = Math.min(40, +f.gap.value || 0) / 14, h = "";
+    f.querySelectorAll("[data-gridonly]").forEach(function (x) { x.hidden = k !== "grid"; });
+    for (var i = 0; i < n; i++) { var x = 0, y = 0, w = 100, z = 100;
+      if (k === "grid") { w = (100 - g * (cols + 1)) / cols; z = (100 - g * (rows + 1)) / rows; x = g + (i % cols) * (w + g); y = g + Math.floor(i / cols) * (z + g); }
+      if (k === "cascade") { w = 60; z = 70; x = (i * 4) % 38; y = (i * 5) % 28; }
+      h += '<i style="left:' + x + "%;top:" + y + "%;width:" + w + "%;height:" + z + '%"></i>'; }
+    mon.innerHTML = h;
+  }
+  $$("[data-spanel]").forEach(function (f) { f.addEventListener("htmx:configRequest", function (e) {
+    var m = document.querySelector(".tile.master"); e.detail.parameters.ids = picked().join(","); if (f.dataset.spanel === "sync") e.detail.parameters.master = m ? m.dataset.sync : ""; });
+    f.addEventListener("input", draw); });
+  $$("[data-stab]").forEach(function (a) { a.onclick = function () { $$("[data-stab]").forEach(function (x) { x.classList.toggle("on", x === a); }); $$("[data-spanel]").forEach(function (x) { x.hidden = x.dataset.spanel !== a.dataset.stab; }); }; });
+  $$("[data-sync]").forEach(function (t) { t.onclick = function (e) {
+    var b = e.target.closest("[data-master]"), c = t.querySelector(".schk");
+    if (b) { $$("[data-sync]").forEach(function (o) { var on = o === t, s = o.querySelector("[data-master]"); o.classList.toggle("master", on); if (s) s.setAttribute("aria-pressed", on); }); c.checked = true; }
+    else if (e.target !== c) c.checked = !c.checked; draw(); }; });
+  if (all) all.onchange = function () { $$("input.schk").forEach(function (b) { b.checked = all.checked; }); draw(); };
+  if (!window.__n1bSync) { window.__n1bSync = true; document.addEventListener("n1b-reload", function () { if (document.querySelector(".sync")) htmx.ajax("GET", "/sync", { target: "body" }); }); }
+  draw();
+})();
+</script>
+{% endblock %}

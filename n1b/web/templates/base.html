@@ -1,0 +1,71 @@
+{% from "_macros.html" import icon %}<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>{{ title or "Hồ sơ" }} · no1tdBrowser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/app.css?v={{ css_v }}">
+<script>
+(function () {
+  var h = document.documentElement, g = function (k) { return localStorage.getItem("n1b-" + k); }, t = g("theme");
+  if (t === "light" || t === "dark") h.dataset.theme = t;
+  h.dataset.density = g("density") || "normal"; h.dataset.hide = g("hide") === null ? "created notes" : g("hide");
+  if (g("side-min") === "1") h.classList.add("side-min");
+  if (window.pywebview || /n1b-app/.test(navigator.userAgent)) h.classList.add("in-app");
+})();
+</script>
+<script src="/static/htmx.min.js"></script>
+<script src="/static/app.js?v={{ css_v }}"></script>
+</head>
+<body hx-boost="true">
+<a class="skip" href="#main" hx-boost="false">Tới nội dung chính</a>
+<div class="app" data-rev="{{ rev }}">
+  <div class="corner">
+    <img class="logo" src="/static/icon.png" alt="">
+    <b>no1tdBrowser</b>
+    <button class="side-fold" type="button" data-side-fold title="Thu / mở menu" aria-label="Thu / mở menu">{{ icon('sidebar', 16) }}</button>
+  </div>
+  <header class="topbar">
+    <div class="tb-l">{% block top %}<h1>{{ title }}</h1>{% endblock %}</div>
+    <div class="tb-r">
+      <div class="winctl">
+        <button type="button" data-win="min" title="Thu nhỏ" aria-label="Thu nhỏ">{{ icon('win-min', 14) }}</button>
+        <button type="button" data-win="max" title="Phóng to" aria-label="Phóng to">{{ icon('win-max', 12) }}</button>
+        <button type="button" data-win="close" class="x" title="Đóng" aria-label="Đóng">{{ icon('win-x', 14) }}</button>
+      </div>
+    </div>
+  </header>
+  <nav class="side" aria-label="Menu chính">
+    <div class="split new">
+      <a class="btn pri" href="/profiles/new" title="Tạo hồ sơ">{{ icon('plus', 16) }}<span>Tạo hồ sơ</span></a>
+      <details class="menu" data-align="left"><summary class="btn pri" aria-label="Cách tạo khác" title="Cách tạo khác">{{ icon('down', 14) }}</summary>
+        <div class="pop"><a href="/profiles/new?bulk=1">{{ icon('copy', 16) }}Tạo hàng loạt</a><a href="/fingerprints">{{ icon('finger', 16) }}Tạo từ mẫu máy</a><a href="/profiles/import">{{ icon('upload', 16) }}Nhập từ file</a></div></details>
+    </div>
+    <button class="nav-i cmdk" type="button" data-cmd title="Tìm hồ sơ, trang, lệnh (Ctrl K)" aria-label="Tìm và chạy lệnh">{{ icon('search') }}<span>Tìm nhanh</span><kbd>Ctrl K</kbd></button>
+    {% for items in (nav_main, nav_auto, nav_sys) %}
+    <hr>
+    {% for k, ic, label, href, n in items %}
+    <a class="nav-i{% if active == k %} on{% endif %}" href="{{ href }}" title="{{ label }}">{{ icon(ic) }}<span>{{ label }}</span>{% if n %}<em class="n">{{ n }}</em>{% endif %}</a>
+    {% endfor %}{% endfor %}
+  </nav>
+  <main class="main" id="main" tabindex="-1">
+    {% block main %}{% endblock %}
+  </main>
+  {% include "_dock.html" %}
+</div>
+<div id="toasts" popover="manual" role="status" aria-live="polite"></div>
+<dialog class="dlg sm" id="ask" aria-labelledby="ask-h">
+  <div class="dlg-h"><h2 id="ask-h"></h2></div>
+  <div class="dlg-b"><p></p></div>
+  <div class="dlg-f"><button class="btn" type="button" data-no data-close>Huỷ</button><button class="btn pri" type="button" data-ok></button></div>
+</dialog>
+<dialog class="dlg" id="dlg"></dialog>
+<dialog id="cmd" aria-label="Tìm và chạy lệnh">
+  <input type="text" placeholder="Tìm hồ sơ, trang, lệnh" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-label="Tìm hồ sơ, trang, lệnh">
+  <ul id="cmd-list" role="listbox"></ul>
+  <div class="cmd-f"><span><kbd>Enter</kbd> Mở</span><span><kbd>Shift Enter</kbd> Xem chi tiết</span><span><kbd>Esc</kbd> Đóng</span></div>
+</dialog>
+{% block scripts %}{% endblock %}
+</body>
+</html>

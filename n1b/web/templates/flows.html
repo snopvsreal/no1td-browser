@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block main %}
+<div class="page">
+  <div class="bar">
+    <form hx-post="/flows/import" hx-encoding="multipart/form-data" hx-swap="none" hx-trigger="change">
+      <label class="btn">{{ icon('upload', 16) }}Nhập .json<input type="file" name="file" accept=".json" hidden></label>
+    </form>
+    <span class="sp"></span>
+    <a class="btn pri" href="/flows/new">{{ icon('plus', 16) }}Tạo quy trình</a>
+  </div>
+  {% if rows %}
+  <div class="tbl-wrap" style="margin-top:12px;flex:0 1 auto;max-height:55%">
+    <table class="t">
+      <thead><tr><th>Quy trình</th><th style="width:100px">Số bước</th><th style="width:150px">Sửa lần cuối</th><th style="width:180px">Đang chạy</th><th class="c-act" style="width:200px"></th></tr></thead>
+      <tbody>
+      {% for f in rows %}
+      <tr><td><div class="pname"><span class="win">{{ icon('flow', 14) }}</span><span class="tx"><a href="/flows/{{ f.id }}">{{ f.name }}</a></span></div></td><td>{{ f.steps_l|length }}</td><td class="muted">{{ fmt_ago(f.updated) }}</td>
+        <td>{% if running[f.id] is defined %}<span class="st run"><i class="spin"></i>{{ running[f.id].done }}/{{ running[f.id].total }}</span> <button class="btn sm ghost" hx-post="/flows/{{ f.id }}/stop" hx-swap="none">Dừng</button>{% endif %}</td>
+        <td class="c-act"><a class="btn sm" href="/flows/{{ f.id }}">Mở</a>
+          <details class="menu"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác">{{ icon('vmore', 16) }}</summary><div class="pop">
+            <button hx-post="/flows/{{ f.id }}/clone" hx-swap="none">Nhân bản</button>
+            <a href="/flows/{{ f.id }}/export" hx-boost="false">Xuất .json</a><hr>
+            <button class="danger" hx-post="/flows/{{ f.id }}/delete" hx-swap="none" hx-confirm="Xoá quy trình {{ f.name }}? Không khôi phục được." data-ok="Xoá quy trình">Xoá</button></div></details></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty" style="flex:0 0 auto"><h3>Tạo quy trình đầu tiên</h3><a class="btn pri" href="/flows/new">{{ icon('plus', 16) }}Tạo quy trình</a></div>{% endif %}
+  <div class="ed-sec">Lần chạy gần đây</div>
+  <div class="tbl-wrap" data-live hx-get="/flows" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#runs" hx-target="#runs" hx-swap="outerHTML">
+    <table class="t" id="runs"><tbody>
+      {% for r in runs %}<tr><td style="width:150px" class="muted">{{ fmt_time(r.started, '%d/%m %H:%M:%S') }}</td><td style="width:24%">{{ r.flow_name or '—' }}</td><td style="width:22%">{{ r.pname or '—' }}</td>
+        <td>{% if r.status == 'running' %}<span class="st"><i class="spin"></i>Đang chạy</span>{% elif r.status == 'ok' %}<span class="st"><span class="dot ok"></span>Xong sau {{ ((r.ended or 0) - r.started)|round(1)|string|replace('.', ',') }} giây</span>{% else %}<span class="st" style="color:var(--err-text)" title="{{ r.msg }}"><span class="dot err"></span>{{ r.msg }}</span>{% endif %}</td></tr>
+      {% else %}<tr><td class="muted">Chưa chạy lần nào</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endblock %}

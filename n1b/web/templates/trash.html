@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, os_icon %}
+{% block top %}<h1>Thùng rác</h1>{% endblock %}
+{% block main %}
+<div class="page">
+  <form class="bar" id="trf" hx-swap="none">
+    <input type="hidden" name="ids" value="">
+    <button class="btn" hx-post="/trash/restore" disabled data-need>Khôi phục</button>
+    <button class="btn danger" hx-post="/trash/purge" disabled data-need data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn hồ sơ đã chọn? Cookie và dữ liệu mất hẳn, không khôi phục được.">Xoá vĩnh viễn</button>
+    <span class="sp"></span>
+    {% if rows %}<button class="btn ghost danger" hx-post="/trash/empty" data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn toàn bộ {{ rows|length }} hồ sơ trong thùng rác? Không khôi phục được.">Dọn thùng rác</button>{% endif %}
+  </form>
+  {% if rows %}
+  <div class="tbl-wrap" style="margin-top:12px">
+    <table class="t">
+      <thead><tr><th class="c-chk"><input type="checkbox" class="chk" id="tall" aria-label="Chọn tất cả"></th><th>Hồ sơ</th><th style="width:180px">Nhóm</th><th style="width:160px">Đã xoá</th><th style="width:160px">Xoá hẳn sau</th></tr></thead>
+      <tbody>
+      {% for p in rows %}
+      <tr><td class="c-chk"><input type="checkbox" class="chk tchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}"></td>
+        <td><div class="pname"><span class="win">{{ os_icon(p.os, 14) }}</span><span class="tx"><b>{{ p.name }}</b></span></div></td>
+        <td class="muted">{{ p.group_name or 'Chưa chia nhóm' }}</td>
+        <td class="muted">{{ fmt_ago(p.deleted_at) }}</td>
+        <td class="muted">{{ ((p.deleted_at + days * 86400 - now) / 86400)|round(0, 'ceil')|int }} ngày</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty"><span class="win">{{ icon('trash', 24) }}</span><h3>Thùng rác trống</h3><a class="btn" href="/">Về danh sách hồ sơ</a></div>{% endif %}
+</div>
+<script>
+(function () {
+  var f = document.getElementById("trf");
+  function sync() { var ids = Array.from(document.querySelectorAll("input.tchk:checked")).map(function (b) { return b.value; });
+    f.querySelector("[name=ids]").value = ids.join(","); f.querySelectorAll("[data-need]").forEach(function (b) { b.disabled = !ids.length; }); }
+  document.querySelectorAll("input.tchk").forEach(function (b) { b.onchange = sync; });
+  var a = document.getElementById("tall"); if (a) a.onchange = function () { document.querySelectorAll("input.tchk").forEach(function (b) { b.checked = a.checked; }); sync(); };
+})();
+</script>
+{% endblock %}

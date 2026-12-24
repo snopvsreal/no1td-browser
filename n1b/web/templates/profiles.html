@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block top %}<h1>Hồ sơ</h1>
+  <form class="bar" id="pf" hx-get="/" hx-target="#ptable" hx-select="#ptable" hx-swap="outerHTML" hx-push-url="true"
+        hx-trigger="change, input changed delay:250ms from:[data-search], submit">
+    <label class="search">{{ icon('search', 16) }}<input type="search" name="q" value="{{ f.q }}" placeholder="Tìm tên, số, IP, thẻ, ghi chú" data-search aria-label="Lọc hồ sơ"></label>
+    {% for k in ('tab', 'group', 'engine', 'os', 'tag', 'px', 'cc') %}{% if f[k] and not (k == 'tab' and f[k] == 'all') %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endif %}{% endfor %}
+    <select name="sort" aria-label="Sắp xếp">{% for k, v in sorts %}<option value="{{ k }}"{% if f.sort == k %} selected{% endif %}>{{ 'Mới nhất trước' if k == 'default' else v }}</option>{% endfor %}</select>
+    <span class="sp"></span>
+    <button class="btn" type="button" hx-post="/proxies/bulk" hx-vals='{"act":"check_all"}' hx-swap="none" title="Kiểm tra mọi proxy" aria-label="Kiểm tra proxy">{{ icon('refresh', 16) }}<span class="lbl">Kiểm tra proxy</span></button>
+    <div class="seg" role="group" aria-label="Kiểu xem">
+      <a class="btn icon{% if view == 'list' %} on{% endif %}" href="{{ url(tab=f.tab, view='list') }}" title="Dạng bảng" aria-label="Dạng bảng">{{ icon('rows', 16) }}</a><a class="btn icon{% if view == 'grid' %} on{% endif %}" style="margin-left:-1px" href="{{ url(tab=f.tab, view='grid') }}" title="Dạng cửa sổ" aria-label="Dạng cửa sổ">{{ icon('grid', 16) }}</a>
+    </div>
+    <details class="menu"><summary class="btn icon" title="Cột và mật độ" aria-label="Cột và mật độ">{{ icon('columns', 16) }}</summary>
+      <div class="pop"><div class="h">Cột</div>
+        {% for k, v in [('no', 'Số'), ('fp', 'Dấu vân tay'), ('proxy', 'Proxy'), ('status', 'Trạng thái'), ('tags', 'Thẻ'), ('notes', 'Ghi chú'), ('last', 'Chạy lần cuối'), ('created', 'Ngày tạo')] %}<label class="mi"><input type="checkbox" class="chk" data-col="{{ k }}">{{ v }}</label>{% endfor %}
+        <hr><div class="h">Mật độ</div>
+        <label class="mi"><input type="radio" class="chk" name="density" value="normal">Thoáng</label><label class="mi"><input type="radio" class="chk" name="density" value="compact">Gọn</label></div>
+    </details>
+    <details class="menu"><summary class="btn icon" title="Nhập, xuất" aria-label="Nhập, xuất">{{ icon('more', 16) }}</summary>
+      <div class="pop">
+        <a href="/profiles/import">{{ icon('upload', 16) }}Nhập từ file</a>
+        <a href="/profiles/export.xlsx" hx-boost="false">{{ icon('download', 16) }}Xuất tất cả ra Excel</a>
+        <hr><button type="button" data-reload>{{ icon('refresh', 16) }}Làm mới</button>
+      </div></details>
+  </form>
+{% endblock %}
+{% block main %}
+<div class="page">
+  {% include "_ptable.html" %}
+</div>
+<aside id="pane" aria-label="Chi tiết hồ sơ"></aside>
+{% endblock %}

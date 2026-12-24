@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block main %}
+<div class="page">
+  <div class="tabs">
+    {% for k, v in [('', 'Tất cả'), ('warn', 'Lỗi và cảnh báo'), ('error', 'Chỉ lỗi')] %}<a class="tab{% if level == k %} on{% endif %}" href="/logs?level={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ v }}</a>{% endfor %}
+    <span class="sp"></span>
+    <form hx-get="/logs" hx-target="#ltable" hx-select="#ltable" hx-swap="outerHTML" hx-push-url="true" hx-trigger="input changed delay:250ms from:find input[type=search], submit"><input type="hidden" name="level" value="{{ level }}"><label class="search" style="width:280px">{{ icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Hồ sơ, nội dung" data-search aria-label="Tìm trong nhật ký"></label></form>
+  </div>
+  <div id="ltable" class="list" data-live hx-get="/logs?level={{ level }}&q={{ q|urlencode }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#ltable" hx-swap="outerHTML">
+  {% if rows %}<div class="tbl-wrap">
+    <table class="t log">
+      <thead><tr><th style="width:96px">Giờ</th><th style="width:230px">Hồ sơ</th><th>Nội dung</th></tr></thead>
+      <tbody>{% for d, ls in rows|groupby_day %}<tr class="day"><td colspan="3">{{ 'Hôm nay' if d == today else d }}</td></tr>
+        {% for l in ls %}<tr><td class="muted num">{{ fmt_time(l.at, '%H:%M:%S') }}</td><td>{% if l.pname %}<a href="/profiles/{{ l.profile_id }}">{{ l.pname }}</a>{% endif %}</td><td class="lv-{{ l.level }}">{{ l.msg }}</td></tr>{% endfor %}{% endfor %}</tbody>
+    </table></div>
+  {% else %}<div class="empty"><span class="win">{{ icon('log', 24) }}</span><h3>{{ 'Không có dòng khớp' if q or level else 'Nhật ký trống' }}</h3>{% if q or level %}<a class="btn" href="/logs">Bỏ lọc</a>{% endif %}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

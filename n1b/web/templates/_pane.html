@@ -1,0 +1,39 @@
+{% from "_macros.html" import icon, os_icon %}
+{% set u = '/profiles/' ~ p.id %}
+<div class="pane-h">
+  <input type="text" class="quiet" name="value" value="{{ p.name }}" maxlength="80" aria-label="Tên hồ sơ" title="{{ p.name }}" hx-post="{{ u }}/field" hx-vals='{"field":"name"}' hx-trigger="change" hx-swap="none">
+  <button class="btn sm ghost icon" type="button" data-pane-x title="Đóng khung chi tiết" aria-label="Đóng khung chi tiết">{{ icon('x', 16) }}</button>
+</div>
+<div class="pane-b pane">
+  {% if shot %}<button class="shotbox" type="button" hx-post="{{ u }}/focus" hx-swap="none" title="Tới cửa sổ" aria-label="Tới cửa sổ"><span class="shot">{{ os_icon(p.os, 32) }}<img alt="" data-shot="{{ u }}/shot"></span></button>{% endif %}
+  <div class="pane-act">
+    {% if running %}<button class="btn pri" hx-post="{{ u }}/focus" hx-swap="none">{{ icon('open', 16) }}Tới cửa sổ</button><button class="btn" hx-post="{{ u }}/close" hx-swap="none">{{ icon('stop', 16) }}Đóng</button>
+    {% else %}<button class="btn pri" hx-post="{{ u }}/open" hx-swap="none"{% if opening %} disabled{% endif %}>{% if opening %}<i class="spin"></i>Đang mở{% else %}{{ icon('play', 16) }}Mở{% endif %}</button>{% endif %}
+    <a class="btn" href="{{ u }}">{{ icon('edit', 16) }}Sửa</a>
+  </div>
+  <section><h3>{{ icon('finger', 16) }}Dấu vân tay{% if p.engine != 'chrome' %}<button class="btn sm" type="button" hx-post="{{ u }}/regen" hx-swap="none" hx-confirm="Tạo dấu vân tay mới cho {{ p.name }}? Cookie và đăng nhập giữ nguyên." data-ok="Tạo mới"{% if running %} disabled title="Đóng hồ sơ trước khi đổi dấu vân tay"{% endif %}>{{ icon('shuffle', 14) }}Tạo mới</button>{% endif %}</h3>
+    <dl class="kv">{% for k, v in conf %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl></section>
+  {% if p.engine != 'chrome' %}
+  <section><h3>{{ icon('proxy', 16) }}Mạng{% if px %}<button class="btn sm" type="button" hx-post="/proxies/bulk" hx-vals='{"act":"{{ 'rotate' if px.kind in ('api', 'link') else 'check' }}","ids":"{{ px.id }}"}' hx-swap="none">{{ icon('refresh', 14) }}{{ 'Đổi IP' if px.kind in ('api', 'link') else 'Kiểm tra' }}</button>{% endif %}</h3>
+    <dl class="kv">
+      {% if px %}
+      <dt>IP ra</dt><dd>{% if px.status == 'bad' %}<span class="st bad"><span class="dot err"></span>Không kết nối được</span>{% elif px.status == 'checking' %}<span class="st"><i class="spin"></i>Đang kiểm tra</span>{% elif px.ip %}{% if px.country %}<span class="cc">{{ px.country }}</span>{% endif %}<span class="num">{{ px.ip }}</span>{% else %}Chưa kiểm tra{% endif %}</dd>
+      {% if px.status == 'ok' and px.city %}<dt>Nơi</dt><dd>{{ px.city }}{% if px.ms %}, {{ px.ms }} ms{% endif %}</dd>{% endif %}
+      <dt>Máy chủ</dt><dd>{{ px.label or host_port(px.url) }}</dd>
+      {% else %}<dt>Kết nối</dt><dd>Không proxy</dd>{% if p.last_ip %}<dt>IP lần cuối</dt><dd>{% if p.last_country %}<span class="cc">{{ p.last_country }}</span>{% endif %}<span class="num">{{ p.last_ip }}</span></dd>{% endif %}{% endif %}
+    </dl></section>
+  <section><h3>{{ icon('check', 16) }}Khớp với IP</h3>
+    <dl class="kv mt">{% for k, v, st in match %}<dt>{{ k }}</dt><dd{% if st %} class="{{ st }}"{% endif %}>{% if st == 'warn' %}{{ icon('info', 14) }}{% endif %}{{ v }}</dd>{% endfor %}</dl></section>
+  {% endif %}
+  {% if tabs %}
+  <section><h3>Tab đang mở <span class="n">{{ tabs|length }}</span></h3>
+    <div class="tabl">{% for t in tabs %}<div><button class="go tx" type="button" hx-post="{{ u }}/tab" hx-vals='{"tab":"{{ t.id }}","act":"activate"}' hx-swap="none"><b>{{ t.title }}</b>{% if t.host %}<small>{{ t.host }}</small>{% endif %}</button>
+      <button class="btn sm ghost icon" type="button" hx-post="{{ u }}/tab" hx-vals='{"tab":"{{ t.id }}","act":"close"}' hx-swap="none" title="Đóng tab" aria-label="Đóng tab {{ t.title }}">{{ icon('x', 14) }}</button></div>{% endfor %}</div></section>
+  {% endif %}
+  <section class="org">
+  <label class="fld"><span>Nhóm</span><select name="value" hx-post="{{ u }}/field" hx-vals='{"field":"group_id"}' hx-trigger="change" hx-swap="none"><option value="">Chưa chia nhóm</option>{% for g in groups %}<option value="{{ g.id }}"{% if g.id == p.group_id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+  <label class="fld"><span>Thẻ</span><input type="text" name="value" list="pane-tags" value="{{ p.tags_l|join(', ') }}" placeholder="facebook, shop1" hx-post="{{ u }}/field" hx-vals='{"field":"tags"}' hx-trigger="change" hx-swap="none"><datalist id="pane-tags">{% for t in all_tags %}<option value="{{ t }}">{% endfor %}</datalist></label>
+  <label class="fld"><span>Ghi chú</span><textarea name="value" rows="3" maxlength="2000" hx-post="{{ u }}/field" hx-vals='{"field":"notes"}' hx-trigger="change" hx-swap="none">{{ p.notes }}</textarea></label>
+  <dl class="kv"><dt>Số</dt><dd class="num">{{ p.seq }}</dd><dt>Mã hồ sơ</dt><dd><a href="#" hx-boost="false" class="mono" data-copy="{{ p.id }}" onclick="return false" title="Chép mã đầy đủ">{{ p.id[:8] }}</a></dd></dl></section>
+  {% if logs %}<section><h3>Hoạt động</h3><ul class="plog">{% for l in logs %}<li><time>{{ fmt_ago(l.at) }}</time><span{% if l.level == 'error' %} class="err-t"{% endif %}>{{ l.msg }}</span></li>{% endfor %}</ul></section>{% endif %}
+</div>

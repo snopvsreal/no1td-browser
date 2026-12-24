@@ -1,0 +1,11 @@
+{% from "_macros.html" import icon, os_icon %}
+<footer class="dock" id="dock" aria-label="Hồ sơ đang chạy" data-live hx-get="/partials/dock" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-swap="outerHTML">
+  {% if px_bad %}<a class="dock-n bad" href="/?px=bad"><span class="dot err"></span>{{ px_bad }} proxy lỗi</a>{% endif %}
+  <a class="dock-n" href="/?tab=running" title="{{ dock|length }} hồ sơ đang chạy"><span class="dot{% if dock %} run{% endif %}"></span>{{ dock|length }} đang chạy</a>
+  <div class="dock-tabs">
+    {% for d in dock %}
+    <div class="dock-t"><button class="go" type="button" hx-post="/profiles/{{ d.id }}/focus" hx-swap="none" title="Tới cửa sổ {{ d.name }}">{{ os_icon(d.os, 14) }}<span>{{ d.name }}</span></button><button class="cl" type="button" hx-post="/profiles/{{ d.id }}/close" hx-swap="none" title="Đóng {{ d.name }}" aria-label="Đóng {{ d.name }}">{{ icon('x', 13) }}</button></div>
+    {% endfor %}
+  </div>
+  {% if api_url is defined %}<a class="dock-r" href="/settings?tab=api" title="{{ api_url }}"><span class="dot{% if api_on %} ok{% endif %}"></span>API {{ 'bật' if api_on else 'tắt' }}</a>{% endif %}
+</footer>

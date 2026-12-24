@@ -1,0 +1,11 @@
+.venv/
+.python/
+.cache/
+data/
+__pycache__/
+*.pyc
+dist/
+build/
+data-demo/
+data-test/
+*.log

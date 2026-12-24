@@ -1,0 +1,124 @@
+{% from "_macros.html" import icon, os_icon %}
+{% macro row_menu(p) %}
+<details class="menu"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác với {{ p.name }}">{{ icon('vmore', 16) }}</summary>
+  <div class="pop">
+    {% if p.running %}<button hx-post="/profiles/{{ p.id }}/focus" hx-swap="none">{{ icon('open', 16) }}Tới cửa sổ</button><button hx-post="/profiles/{{ p.id }}/close" hx-swap="none">{{ icon('stop', 16) }}Đóng</button>
+    {% else %}<button hx-post="/profiles/{{ p.id }}/open" hx-swap="none">{{ icon('play', 16) }}Mở</button>{% endif %}
+    <a href="/profiles/{{ p.id }}">{{ icon('edit', 16) }}Sửa</a>
+    <button hx-post="/profiles/{{ p.id }}/pin" hx-swap="none">{{ icon('pin', 16) }}{{ 'Bỏ ghim' if p.pinned else 'Ghim lên đầu' }}</button>
+    <hr><button hx-post="/profiles/{{ p.id }}/clone" hx-swap="none">{{ icon('copy', 16) }}Nhân bản</button>
+    {% if p.engine != 'chrome' %}<a href="/profiles/{{ p.id }}?tab=cookie">{{ icon('cookie', 16) }}Cookie</a>
+    <button hx-post="/profiles/{{ p.id }}/regen" hx-swap="none" hx-confirm="Tạo dấu vân tay mới cho {{ p.name }}? Cookie và đăng nhập giữ nguyên." data-ok="Tạo mới">{{ icon('shuffle', 16) }}Dấu vân tay mới</button>{% endif %}
+    <button hx-post="/profiles/{{ p.id }}/shortcut" hx-swap="none">{{ icon('link', 16) }}Tạo lối tắt ngoài Desktop</button>
+    <button type="button" data-copy="{{ p.id }}">{{ icon('key', 16) }}Chép mã hồ sơ</button>
+    <hr><button class="danger" hx-post="/profiles/bulk" hx-vals='{"act":"trash","ids":"{{ p.id }}"}' hx-swap="none"{% if p.running %} hx-confirm="Đóng và xoá {{ p.name }}? Hồ sơ đang chạy sẽ bị đóng, rồi chuyển vào thùng rác." data-ok="Xoá"{% endif %}>{{ icon('trash', 16) }}Xoá</button>
+  </div></details>
+{% endmacro %}
+{% macro state(p) %}{% if p.opening %}<span class="st"><i class="spin"></i>Đang mở</span>{% elif p.running %}<span class="st run"><span class="dot run"></span>Đang chạy</span>{% else %}<span class="st"><span class="dot"></span>Đã đóng</span>{% endif %}{% endmacro %}
+{% macro ip(p) %}{% set sch = 'Proxy xoay' if p.proxy_kind in ('api', 'link', 'auto') else (p.proxy_scheme or 'http')|upper %}{% if p.proxy_id %}{% if p.proxy_status == 'bad' %}<b class="err-t">Không kết nối</b><small title="{{ p.proxy_label }}">{{ sch }} · {{ p.proxy_label or host_port(p.proxy_url) }}</small>{% else %}<b title="{{ p.proxy_label }}">{% if p.proxy_cc %}<span class="cc">{{ p.proxy_cc }}</span>{% endif %}<span class="num">{{ p.proxy_ip or host_port(p.proxy_url) }}</span></b><small>{{ sch }} · {% if p.proxy_ip %}{{ p.proxy_city or 'Không rõ nơi' }}{% if p.proxy_ms %} · <span class="num{% if p.proxy_ms > 200 %} warn-t{% endif %}">{{ p.proxy_ms }} ms</span>{% endif %}{% else %}Chưa kiểm tra{% endif %}</small>{% endif %}{% elif p.engine == 'chrome' %}<b class="lt">IP của máy</b><small>Không dùng proxy</small>{% else %}<b class="lt">Không proxy</b><small>IP của máy</small>{% endif %}{% endmacro %}
+{% macro finger(p) %}<b>{{ os_icon(p.os, 13) }}{{ p.spec.os }}<em>{{ p.spec.browser }}</em></b><small title="{{ p.spec.hw }}">{{ p.spec.hw or 'Chưa có dữ liệu' }}</small>{% endmacro %}
+{% macro act(p) %}{% if p.running %}<button class="btn sm" hx-post="/profiles/{{ p.id }}/close" hx-swap="none">Đóng</button>{% else %}<button class="btn sm pri" hx-post="/profiles/{{ p.id }}/open" hx-swap="none"{% if p.opening %} disabled{% endif %}>{{ icon('play', 14) }}Mở</button>{% endif %}{% endmacro %}
+<div id="ptable" class="list" hx-get="{{ live_url }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#ptable" hx-swap="outerHTML" data-live>
+  <div class="tabs">
+    {% for k, v in [('all', 'Tất cả'), ('running', 'Đang chạy'), ('pinned', 'Đã ghim')] %}
+    <a class="tab{% if f.tab == k %} on{% endif %}" href="{{ url(tab=k) }}">{{ v }}<span class="n">{{ counts[k] }}</span></a>
+    {% endfor %}
+    {% for g in gtabs %}<a class="tab{% if f.group == g.id|string %} on{% endif %}" href="{{ url(group='' if f.group == g.id|string else g.id) }}"><i class="gdot" style="--g:{{ gcolor(g.id, g.color) }}"></i>{{ g.name }}<span class="n">{{ g.n }}</span></a>{% endfor %}
+    {% if views %}<span class="vr"></span>{% endif %}
+    {% for v in views %}<span class="tab-v"><a class="tab{% if cur_qs == v.qs %} on{% endif %}" href="/?{{ v.qs }}">{{ v.name }}</a><button class="vx" type="button" hx-post="/views/{{ v.id }}/delete" hx-swap="none" title="Xoá bộ lọc {{ v.name }}" aria-label="Xoá bộ lọc {{ v.name }}">{{ icon('x', 12) }}</button></span>{% endfor %}
+    <span class="sp"></span>
+    <details class="menu flt"><summary class="btn sm{% if chips %} on{% endif %}">{{ icon('filter', 14) }}Lọc{% if chips %} ({{ chips|length }}){% endif %}</summary>
+      <form class="pop form" action="/" method="get">
+        <input type="hidden" name="tab" value="{{ f.tab }}"><input type="hidden" name="q" value="{{ f.q }}"><input type="hidden" name="sort" value="{{ f.sort }}">
+        <label class="fld"><span>Nhóm</span><select name="group"><option value="">Mọi nhóm</option><option value="none"{% if f.group == 'none' %} selected{% endif %}>Chưa chia nhóm</option>{% for g in groups %}<option value="{{ g.id }}"{% if f.group == g.id|string %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Thẻ</span><select name="tag"><option value="">Mọi thẻ</option>{% for t in tags %}<option{% if f.tag == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Proxy</span><select name="px">{% for k, v in [('', 'Có hoặc không'), ('has', 'Có proxy'), ('none', 'Không proxy'), ('bad', 'Proxy lỗi')] %}<option value="{{ k }}"{% if f.px == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Quốc gia của IP</span><select name="cc"><option value="">Mọi quốc gia</option>{% for c in ccs %}<option{% if f.cc == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Trình duyệt</span><select name="engine"><option value="">Mọi trình duyệt</option>{% for k, v in engines.items() %}<option value="{{ k }}"{% if f.engine == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Hệ điều hành</span><select name="os"><option value="">Mọi hệ điều hành</option>{% for k, v in oses.items() %}<option value="{{ k }}"{% if f.os == k %} selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select></label>
+        <button class="btn pri" data-shut>Lọc hồ sơ</button>
+      </form></details>
+  </div>
+  <form class="selbar" hidden hx-post="/profiles/bulk" hx-swap="none">
+    <input type="hidden" name="ids" value="">
+    <span class="cnt"><b>0</b> đã chọn</span>
+    <button class="btn sm ghost" name="act" value="open">{{ icon('play', 14) }}Mở</button>
+    <button class="btn sm ghost" name="act" value="close">{{ icon('stop', 14) }}Đóng</button>
+    <a class="btn sm ghost" href="/sync" onclick="this.href='/sync?ids='+Array.from(window.n1bSel).join(',')">{{ icon('mirror', 14) }}Đồng bộ</a>
+    <span class="vr"></span>
+    <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('proxy', 14) }}Proxy{{ icon('down', 12) }}</summary>
+      <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/proxy')">Gán proxy lần lượt</button><button name="act" value="check_proxy">Kiểm tra proxy</button><button name="act" value="proxy_none">Bỏ proxy</button></div></details>
+    <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('groups', 14) }}Sắp xếp{{ icon('down', 12) }}</summary>
+      <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/group')">Chuyển nhóm</button><button type="button" onclick="n1bDlg('/profiles/dlg/tags')">Thêm / bỏ thẻ</button><button type="button" onclick="n1bDlg('/profiles/dlg/notes')">Sửa ghi chú</button><button type="button" onclick="n1bDlg('/profiles/dlg/rename')">Đổi tên hàng loạt</button><hr><button name="act" value="pin">Ghim lên đầu</button><button name="act" value="unpin">Bỏ ghim</button></div></details>
+    <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('gear', 14) }}Cấu hình{{ icon('down', 12) }}</summary>
+      <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/webrtc')">Đổi WebRTC</button><button type="button" onclick="n1bDlg('/profiles/dlg/exts')">Chọn tiện ích</button><button name="act" value="regen" hx-confirm="Tạo dấu vân tay mới cho các hồ sơ đã chọn? Cookie và dữ liệu giữ nguyên." data-ok="Tạo mới">Dấu vân tay mới</button><hr><button name="act" value="clear_cache">Xoá bộ nhớ đệm</button><button class="danger" name="act" value="clear_cookies" hx-confirm="Xoá cookie của các hồ sơ đã chọn? Mọi trang trong đó sẽ bị đăng xuất." data-ok="Xoá cookie">Xoá cookie</button></div></details>
+    <details class="menu" data-align="left"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác">{{ icon('more', 14) }}</summary>
+      <div class="pop"><button name="act" value="clone">{{ icon('copy', 16) }}Nhân bản</button><button name="act" value="shortcut">{{ icon('link', 16) }}Tạo lối tắt ngoài Desktop</button><a href="#" hx-boost="false" onclick="this.href='/profiles/export.xlsx?ids='+Array.from(window.n1bSel).join(',')">{{ icon('download', 16) }}Xuất ra Excel</a><button type="button" onclick="navigator.clipboard.writeText(Array.from(window.n1bSel).join('\n'));n1bToast('Đã chép mã hồ sơ')">{{ icon('key', 16) }}Chép mã hồ sơ</button></div></details>
+    <span class="sp"></span>
+    <button class="btn sm ghost danger" name="act" value="trash" hx-confirm="Xoá các hồ sơ đã chọn? Chuyển vào thùng rác, khôi phục được trong 30 ngày." data-ok="Xoá hồ sơ">{{ icon('trash', 14) }}Xoá</button>
+    <button class="btn sm ghost icon" type="button" data-unsel title="Bỏ chọn" aria-label="Bỏ chọn">{{ icon('x', 14) }}</button>
+  </form>
+  {% if chips %}
+  <div class="chips">
+    {% for k, t in chips %}<a class="chip" href="{{ url(**{k: ''}) }}" title="Bỏ lọc {{ t }}">{{ t }}{{ icon('x', 12) }}</a>{% endfor %}
+    <details class="menu" data-align="left"><summary class="btn sm ghost">Lưu bộ lọc</summary>
+      <form class="pop form" hx-post="/views/add" hx-swap="none"><input type="hidden" name="qs" value="{{ cur_qs }}"><label class="fld"><span>Tên bộ lọc</span><input type="text" name="name" maxlength="40" placeholder="Shop đang chạy"></label><button class="btn pri" data-shut>Lưu bộ lọc</button></form></details>
+    <a class="btn sm ghost" href="/">Bỏ hết</a>
+  </div>{% endif %}
+  {% if not rows %}
+  <div class="empty">
+    <span class="win">{{ icon('search' if f.q or chips or f.tab != 'all' else 'plus', 24) }}</span>
+    {% if f.tab == 'running' and not (f.q or chips) %}<h3>Chưa có hồ sơ nào đang chạy</h3><a class="btn" href="/">Xem tất cả hồ sơ</a>
+    {% elif f.q or chips or f.tab != 'all' %}<h3>Không có hồ sơ khớp</h3><a class="btn" href="/">Bỏ lọc</a>
+    {% else %}<h3>Tạo hồ sơ đầu tiên</h3><a class="btn pri" href="/profiles/new">{{ icon('plus', 16) }}Tạo hồ sơ</a>{% endif %}
+  </div>
+  {% elif view == 'grid' %}
+  <div class="gridv" id="pscroll">
+    {% for p in rows %}
+    <article class="tile{% if p.running %} run{% endif %}" data-pid="{{ p.id }}" tabindex="0" aria-label="{{ p.name }}">
+      <header class="tile-h"><input type="checkbox" class="chk rowchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}"><b title="{{ p.name }}">{{ p.name }}</b>{{ row_menu(p) }}</header>
+      <div class="shot"><div class="off">{{ os_icon(p.os, 32) }}<span>{{ p.spec.os }}, {{ p.spec.browser }}</span><small>{{ p.spec.hw }}</small></div>{% if p.running and previews and p.engine != 'firefox' %}<img alt="" data-shot="/profiles/{{ p.id }}/shot">{% endif %}</div>
+      <footer class="tile-f">{% if p.opening %}{{ state(p) }}<span class="sp"></span>{% else %}<div class="tx">{{ ip(p) }}</div>{% endif %}{{ act(p) }}</footer>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="tbl-wrap" id="pscroll">
+    <table class="t pt">
+      <thead><tr>
+        <th class="c-chk"><input type="checkbox" class="chk" id="chkall" aria-label="Chọn cả trang"></th>
+        <th class="c-no" style="width:48px">Số</th>
+        <th><a href="{{ url(sort='name_desc' if f.sort == 'name' else 'name') }}">Hồ sơ{% if f.sort in ('name', 'name_desc') %}{{ icon('up' if f.sort == 'name_desc' else 'down', 12) }}{% endif %}</a></th>
+        <th class="c-fp" style="width:198px">Dấu vân tay</th>
+        <th class="c-proxy" style="width:202px">Proxy</th>
+        <th class="c-status" style="width:106px"><a href="{{ url(sort='default' if f.sort == 'status' else 'status') }}">Trạng thái{% if f.sort == 'status' %}{{ icon('down', 12) }}{% endif %}</a></th>
+        <th class="c-tags" style="width:114px">Thẻ</th>
+        <th class="c-notes" style="width:14%">Ghi chú</th>
+        <th class="c-last" style="width:110px"><a href="{{ url(sort='default' if f.sort == 'last_run' else 'last_run') }}">Chạy lần cuối{% if f.sort == 'last_run' %}{{ icon('down', 12) }}{% endif %}</a></th>
+        <th class="c-created" style="width:110px"><a href="{{ url(sort='created_old' if f.sort == 'created' else 'created') }}">Ngày tạo{% if f.sort in ('created', 'created_old') %}{{ icon('up' if f.sort == 'created_old' else 'down', 12) }}{% endif %}</a></th>
+        <th class="c-act"><span class="muted"></span></th>
+      </tr></thead>
+      <tbody>
+      {% for p in rows %}
+      <tr data-pid="{{ p.id }}" tabindex="0"{% if p.running %} class="run"{% endif %}>
+        <td class="c-chk"><input type="checkbox" class="chk rowchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}"></td>
+        <td class="c-no num">{{ p.seq }}</td>
+        <td><div class="tx"><b title="{{ p.name }}">{{ p.name }}{% if p.pinned %} {{ icon('pin', 13) }}{% endif %}</b><small title="{{ p.notes }}"><i class="gdot" style="--g:{{ gcolor(p.group_id, p.group_color) if p.group_name else 'var(--t-dis)' }}"></i>{{ p.group_name or 'Chưa chia nhóm' }}{% if p.notes %}<span class="nt"> · {{ p.notes }}</span>{% endif %}</small></div></td>
+        <td class="c-fp"><div class="tx">{{ finger(p) }}</div></td>
+        <td class="c-proxy"><div class="tx">{{ ip(p) }}</div></td>
+        <td class="c-status">{{ state(p) }}</td>
+        <td class="c-tags" title="{{ p.tags_l|join(', ') }}">{% if p.tags_l %}<span class="tag">{{ p.tags_l[0] }}</span>{% if p.tags_l|length > 1 %}<span class="more">+{{ p.tags_l|length - 1 }}</span>{% endif %}{% endif %}</td>
+        <td class="c-notes muted" title="{{ p.notes }}">{{ p.notes }}</td>
+        <td class="c-last muted">{{ fmt_ago(p.last_run) if p.last_run else 'Chưa chạy' }}</td>
+        <td class="c-created muted num">{{ fmt_time(p.created, '%d/%m/%Y') }}</td>
+        <td class="c-act">{{ act(p) }}{{ row_menu(p) }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <div class="foot"><span class="num">{{ total }} hồ sơ</span><span class="sp"></span>
+    {% if pages > 1 %}<nav class="pager" aria-label="Trang">{% for i in range(1, pages + 1) %}{% if i == page %}<span class="on" aria-current="page">{{ i }}</span>{% elif i in (1, pages) or (i - page)|abs <= 2 %}<a href="{{ url(p=i) }}">{{ i }}</a>{% elif (i - page)|abs == 3 %}<span>…</span>{% endif %}{% endfor %}</nav>{% endif %}
+  </div>
+</div>

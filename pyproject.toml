@@ -1,0 +1,27 @@
+[project]
+name = "no1td-browser"
+version = "0.1.0"
+description = "no1tdBrowser - trình quản lý trình duyệt antidetect (nhân no1tdBrowser + Firefox)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.162.2",
+    "uvicorn[standard]>=0.54.0",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.33",
+    "httpx>=0.27",
+    "pywebview>=5",
+    "playwright>=1.55,<1.63",
+    "shardx==2.1.7",
+    "camoucat[geoip]>=0.5.12",
+    "openpyxl>=3.1",
+]
+
+[project.scripts]
+n1b = "n1b.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["n1b"]
