@@ -73,6 +73,7 @@
           <div class="row"><label for="f-proxy">Proxy</label>
             <div class="ctl"><select id="f-proxy" name="proxy_id">
               <option value="">— Chọn proxy —</option>
+              {% if p and p.proxy_id and p.proxy_id not in pxs|map(attribute='id')|list %}<option value="{{ p.proxy_id }}" selected>✕ Proxy đã xoá khỏi kho</option>{% endif %}
               {% for x in pxs %}<option value="{{ x.id }}"{% if p and p.proxy_id == x.id %} selected{% endif %}>{% if x.status == 'bad' %}✕ {% endif %}{{ x.label or host_port(x.url) }}{% if x.ip %} · {{ x.country or '' }} {{ x.ip }}{% endif %}{% if x.kind != 'static' %} · xoay{% endif %}{% if x.used_by %} · {{ x.used_by }} hồ sơ{% endif %}</option>{% endfor %}
             </select>
             <button class="btn sm" type="button" hx-post="/proxies/bulk" hx-include="#f-proxy" hx-vals='js:{act:"check", ids: document.getElementById("f-proxy").value}' hx-swap="none">Kiểm tra</button></div></div>

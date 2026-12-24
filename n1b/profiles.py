@@ -138,12 +138,23 @@ def _group(v) -> int | None:
     return g if db.one("SELECT id FROM groups WHERE id=?", (g,)) else None
 
 
+def _proxy_id(v, now: str = "") -> str:
+    """Mã proxy lạ thì báo lỗi, không coi như không proxy (sẽ lộ IP của máy). now: proxy đang gắn, giữ được cả khi đã xoá khỏi kho."""
+    v = str(v or "")
+    if v and v != now and not proxies.get(v):
+        raise ProfileError("Proxy đã chọn không còn trong kho")
+    return v
+
+
 def create(name: str, engine: str = "chromium", os_key: str = "windows", group_id=None, tags=None, notes: str = "",
            proxy_id: str = "", settings: dict | None = None, template: str = "", cookies: str = "") -> str:
     engine = engine if engine in fp.ENGINES else "chromium"
     if os_key not in fp.OS_CHOICES or engine not in fp.OS_CHOICES[os_key][1]:
         os_key = "windows"
     mod = engines.get(engine)
+    proxy_id = _proxy_id(proxy_id)
+    if not mod.installed():
+        raise ProfileError(f"Chưa tải {fp.ENGINES[engine]}. Tải ở Cài đặt › Trình duyệt" if engine != "chrome" else "Máy chưa có Google Chrome")
     try:
         pid = mod.create(os_key, template)
     except EngineError:
@@ -155,7 +166,7 @@ def create(name: str, engine: str = "chromium", os_key: str = "windows", group_i
     db.ex("INSERT INTO profiles(id, name, engine, os, group_id, tags, notes, proxy_id, settings, created, seq) "
           "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           (pid, name, engine, os_key, _group(group_id), json.dumps(_tags(tags), ensure_ascii=False),
-           (notes or "")[:2000], proxy_id if proxies.get(proxy_id) else "",
+           (notes or "")[:2000], proxy_id,
            json.dumps(fp.merged(settings), ensure_ascii=False), time.time(), seq))
     if cookies.strip():
         set_pending_cookies(pid, cookies)
@@ -194,7 +205,7 @@ def update(pid: str, **f) -> None:
         args.append((f["notes"] or "")[:2000])
     if "proxy_id" in f:
         sets.append("proxy_id=?")
-        args.append(f["proxy_id"] if f["proxy_id"] and proxies.get(f["proxy_id"]) else "")
+        args.append(_proxy_id(f["proxy_id"], p["proxy_id"]))
     if "settings" in f:
         sets.append("settings=?")
         args.append(json.dumps(fp.clean(f["settings"], p["engine"]), ensure_ascii=False))
@@ -346,7 +357,7 @@ def purge(ids: list[str]) -> int:
             close(pid)
         shutil.rmtree(paths.PROFILES / pid, ignore_errors=True)
         shutil.rmtree(paths.KEPT / pid, ignore_errors=True)
-        db.ex("DELETE FROM accounts WHERE profile_id=?", (pid,))
+        db.ex("UPDATE accounts SET profile_id='' WHERE profile_id=?", (pid,))      # mật khẩu, 2FA ở lại trang Tài khoản
         db.ex("DELETE FROM avatars WHERE profile_id=?", (pid,))
         n += db.ex("DELETE FROM profiles WHERE id=?", (pid,)) or 0
     return n

@@ -12,7 +12,7 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, Form, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, Request, UploadFile
 from markupsafe import Markup
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -102,6 +102,11 @@ def note(msg: str, status: int = 200, err: bool = False, extra: dict | None = No
 
 def fail(msg: str, status: int = 400) -> PlainTextResponse:
     return PlainTextResponse(msg, status)
+
+
+async def read_form(request: Request):
+    """Đọc form trước, rồi hàm xử lý (def thường) chạy ở luồng phụ: việc lâu không làm cả app đứng."""
+    return await request.form()
 
 
 def go(path: str = "", msg: str = "", extra: dict | None = None) -> Response:
@@ -293,8 +298,7 @@ def create_app() -> FastAPI:
         return note(f"Đã tạo {Path(path).name} ngoài Desktop")
 
     @app.post("/profiles/bulk")
-    async def p_bulk(request: Request):
-        form = await request.form()
+    def p_bulk(form=Depends(read_form)):
         ids = _ids(str(form.get("ids", "")))
         act = str(form.get("act", ""))
         if not ids:
@@ -489,9 +493,9 @@ def create_app() -> FastAPI:
                         headers={"Content-Disposition": f'attachment; filename="no1tdBrowser-ho-so-{time.strftime("%Y%m%d")}.xlsx"'})
 
     @app.post("/profiles/import")
-    async def p_import(file: UploadFile):
+    def p_import(file: UploadFile):
         from .. import xlsx
-        data = await file.read()
+        data = file.file.read()
         try:
             n, bad = xlsx.import_rows(data, file.filename or "")
         except Exception as e:
@@ -549,13 +553,20 @@ def create_app() -> FastAPI:
     def _form_proxy(form) -> str:
         """Proxy chọn ở form tạo / sửa 1 hồ sơ. Dán sai thì ném ProxyError, chưa ghi gì."""
         mode, text = form.get("proxy_mode"), str(form.get("proxy_text", ""))
-        if mode == "new" and text.strip():
+        if form.get("engine") == "chrome" or mode == "none":
+            return ""
+        if form.get("bulk") and mode == "new":
+            if not str(form.get("bulk_proxies", "")).strip():
+                raise proxies.ProxyError("Chưa dán proxy nào")
+            return ""
+        if mode == "new":
             return proxies.one(text, str(form.get("proxy_scheme", "http")))
-        return "" if mode == "none" else str(form.get("proxy_id", ""))
+        if mode == "saved" and not form.get("proxy_id"):
+            raise proxies.ProxyError("Chưa chọn proxy. Không dùng proxy thì chọn Không proxy")
+        return str(form.get("proxy_id", ""))
 
     @app.post("/profiles/new")
-    async def p_create(request: Request):
-        form = await request.form()
+    def p_create(form=Depends(read_form)):
         eng = str(form.get("engine", "chromium"))
         os_key = str(form.get("os", "windows"))
         s = fp.clean(_settings_from(form), eng)
@@ -589,8 +600,7 @@ def create_app() -> FastAPI:
         return go(f"/profiles/{new}" if new and appview.available() else "/", msg)
 
     @app.post("/profiles/{pid}")
-    async def p_save(request: Request, pid: str):
-        form = await request.form()
+    def p_save(pid: str, form=Depends(read_form)):
         p = profiles.get(pid)
         if not p:
             return fail("Không có hồ sơ này", 404)
@@ -601,7 +611,7 @@ def create_app() -> FastAPI:
         try:
             px = _form_proxy(form)
             if eng != p["engine"]:
-                n, warn = await run_in_threadpool(profiles.switch_engine, pid, eng, str(form.get("os", "")))
+                n, warn = profiles.switch_engine(pid, eng, str(form.get("os", "")))
                 p = profiles.get(pid)
                 moved = f"Đã đổi sang {fp.ENGINES[eng]}, " + (warn or f"chép {n} cookie")
                 if eng == "chrome":
@@ -741,8 +751,7 @@ def create_app() -> FastAPI:
         return note("Đã thêm proxy xoay", extra={"n1b-close-dlg": 1, "n1b-reload": 1})
 
     @app.post("/proxies/bulk")
-    async def proxies_bulk(request: Request):
-        form = await request.form()
+    def proxies_bulk(form=Depends(read_form)):
         ids = [x for x in re.split(r"[,\s]+", str(form.get("ids", ""))) if re.fullmatch(r"[0-9a-f]{12}", x)]
         act = form.get("act")
         if act == "check_all":
@@ -832,8 +841,7 @@ def create_app() -> FastAPI:
                       days=profiles.TRASH_DAYS, now=time.time())
 
     @app.post("/trash/{act}")
-    async def trash_act(request: Request, act: str):
-        form = await request.form()
+    def trash_act(act: str, form=Depends(read_form)):
         ids = _ids(str(form.get("ids", "")))
         if act == "empty":
             ids = [r["id"] for r in profiles.listing(trash=True)]
@@ -908,6 +916,8 @@ def create_app() -> FastAPI:
     def engine_install(key: str):
         if key not in ("chromium", "firefox") or _install_state.get(key) == "running":
             return fail("Đang tải")
+        if any((profiles.get(p) or {}).get("engine") == key for p in profiles.running_ids()):
+            return fail(f"Đóng các hồ sơ {fp.ENGINES[key]} trước khi cập nhật")
         _install_state[key] = "running"
 
         def run():

@@ -73,11 +73,13 @@ def register(app, ApiError):
     @app.post("/api/v1/profiles")
     async def a_create(request: Request):
         d = await request.json()
-        try:
+
+        def make():
             if int(d.get("count") or 1) > 1:
-                ids = [_create({**d, "name": f"{d.get('name') or 'Hồ sơ'} {i + 1:02d}"}) for i in range(min(500, int(d["count"])))]
-                return ok({"ids": ids})
-            return ok({"id": _create(d)})
+                return {"ids": [_create({**d, "name": f"{d.get('name') or 'Hồ sơ'} {i + 1:02d}"}) for i in range(min(500, int(d["count"])))]}
+            return {"id": _create(d)}
+        try:
+            return ok(await run_in_threadpool(make))
         except (ProfileError, EngineError) as e:
             raise ApiError(str(e))
 
@@ -89,7 +91,7 @@ def register(app, ApiError):
         if "settings" in d:
             f["settings"] = {**fp.merged(need(pid)["settings_d"]), **d["settings"]}
         try:
-            profiles.update(pid, **f)
+            await run_in_threadpool(profiles.update, pid, **f)
         except (ProfileError, EngineError) as e:
             raise ApiError(str(e))
         return ok()
@@ -243,7 +245,7 @@ def register(app, ApiError):
             elif method == "tools/list":
                 res = {"tools": TOOLS}
             elif method == "tools/call":
-                data = call(params.get("name", ""), params.get("arguments") or {})
+                data = await run_in_threadpool(call, params.get("name", ""), params.get("arguments") or {})
                 res = {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]}
             elif method == "ping":
                 res = {}

@@ -8,6 +8,7 @@
       <dt>IP ra</dt><dd>{% if px.status == 'bad' %}<span class="st bad"><span class="dot err"></span>Không kết nối được</span>{% elif px.status == 'checking' %}<span class="st"><i class="spin"></i>Đang kiểm tra</span>{% elif px.ip %}{% if px.country %}<span class="cc">{{ px.country }}</span>{% endif %}<span class="num">{{ px.ip }}</span>{% else %}Chưa kiểm tra{% endif %}</dd>
       {% if px.status == 'ok' and px.city %}<dt>Nơi</dt><dd>{{ px.city }}{% if px.ms %}, {{ px.ms }} ms{% endif %}</dd>{% endif %}
       <dt>Máy chủ</dt><dd>{{ px.label or host_port(px.url) }}</dd>
+      {% elif p.proxy_id %}<dt>Kết nối</dt><dd class="err-t">Proxy đã xoá khỏi kho</dd>
       {% else %}<dt>Kết nối</dt><dd>Không proxy</dd>{% if p.last_ip %}<dt>IP lần cuối</dt><dd>{% if p.last_country %}<span class="cc">{{ p.last_country }}</span>{% endif %}<span class="num">{{ p.last_ip }}</span></dd>{% endif %}{% endif %}
     </dl></section>
 {% endif %}{% endmacro %}

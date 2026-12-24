@@ -26,6 +26,7 @@ TAG_PREFIXES = ("no1tdbrowser-", "shardx-")
 _sdk = None
 _sdk_lock = threading.Lock()
 _fixed = False
+_updating = False
 
 
 @contextlib.contextmanager
@@ -49,6 +50,11 @@ def sdk():
             from shardx import ShardX
             _sdk = ShardX(cache_dir=str(paths.ENGINE_DIR), profiles_dir=str(paths.PROFILES))
             _use_mirror(_sdk.runtime)
+        rt = _sdk.runtime
+        if not _updating and not rt._checked_in_process and installed():
+            # SDK tự hỏi bản mới (có thì tải ~440 MB) ngay lúc tạo / mở hồ sơ: chỉ dùng nhân đang có, cập nhật là việc của nút Cập nhật
+            rt._stay_on_installed(rt._load_manifest())
+            rt._checked_in_process = True
         return _sdk
 
 
@@ -107,6 +113,8 @@ def _use_mirror(rt) -> None:
         return state["a"]
 
     def fetch_manifest() -> dict:
+        state.clear()                       # hỏi lại từ đầu, không dùng danh sách của lần trước
+        rt.asked = ""
         try:
             a = assets().get("runtime.json")
             if not a:
@@ -116,6 +124,7 @@ def _use_mirror(rt) -> None:
             p.unlink(missing_ok=True)
             return state["m"]
         except Exception as e:
+            rt.asked = str(e)
             print(f"Không đọc được danh sách phiên bản nhân: {e}", flush=True)
             return {}
 
@@ -150,13 +159,28 @@ def _use_mirror(rt) -> None:
 
 
 def installed() -> bool:
-    return any(paths.ENGINE_DIR.glob("ShardX-*/chrome.exe"))
+    return any(paths.ENGINE_DIR.glob("ShardX-*/chrome.exe")) and any(paths.ENGINE_DIR.glob("fingerprints/*.json"))
+
+
+def _need() -> None:
+    if not installed():
+        raise EngineError("Chưa tải no1tdChromium. Tải ở Cài đặt › Trình duyệt")
 
 
 def install() -> None:
+    """Tải lần đầu hoặc cập nhật. Chỉ chạy khi người dùng bấm."""
+    global _updating
     from . import brand
-    with _quiet():
-        sdk().runtime.install()
+    rt = sdk().runtime
+    _updating = True
+    try:
+        rt._checked_in_process = False
+        with _quiet():
+            rt.install()
+        if rt.asked:
+            raise EngineError(f"Không hỏi được bản mới: {rt.asked}")
+    finally:
+        _updating = False
     brand._tried = False
     named()
 
@@ -180,8 +204,7 @@ def templates(os_key: str) -> list[str]:
     plat = OS_MAP.get(os_key, "Windows")
     s = sdk()
     with _quiet():
-        have = s.library.filter(platform=plat) if installed() else []       # đọc thư viện trên máy; list_profiles hỏi mạng, có nhân mới thì tải luôn
-        return sorted(have or s.list_profiles(platform=plat))
+        return sorted(s.library.filter(platform=plat)) if installed() else []
 
 
 _tpl_info: dict[str, dict] = {}
@@ -229,6 +252,7 @@ def _template(name: str) -> dict:
 
 def create(os_key: str, template: str = "") -> str:
     """Tạo hồ sơ mới (mẫu máy thật + phần cứng ngẫu nhiên). Trả id."""
+    _need()
     s = sdk()
     with _quiet():
         if template:
@@ -245,6 +269,7 @@ def create(os_key: str, template: str = "") -> str:
 
 def regenerate(pid: str, os_key: str, template: str = "") -> None:
     """Dấu vân tay mới, giữ cookie / dữ liệu."""
+    _need()
     s = sdk()
     with _quiet():
         if template:

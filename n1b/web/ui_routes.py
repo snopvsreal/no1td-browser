@@ -234,6 +234,10 @@ def net(x: dict, run: bool) -> dict:
                 return {"net": "bad", "cc": "", "tip": f"Proxy này đã xoá khỏi kho: {use['bad']}" + late}
             return {"net": "", "cc": x["last_country"], "tip": "Proxy này đã xoá khỏi kho" + late}
         x = {**x, "xid": o.get("id"), **{k: o.get(k) for k in ("label", "url", "status", "ip", "country", "city")}}
+    if not x["xid"] and x["proxy_id"] and (not use or use["px"]):
+        if use and not use["bad"]:
+            return {"net": "", "cc": x["last_country"], "tip": "Proxy này đã xoá khỏi kho, lần mở sau phải chọn proxy khác"}
+        return {"net": "bad", "cc": "", "tip": "Proxy của hồ sơ này đã xoá khỏi kho"}
     if not x["xid"]:
         return {"net": "none", "cc": "", "tip": "Không proxy" + (f", IP của máy {x['last_ip']}" if x["last_ip"] else "") + late}
     name = proxies.name(x)
@@ -298,7 +302,7 @@ def filters(rows: list[dict], os_key: str, px: str, cc: str, color: str = "") ->
     elif px == "has":
         rows = [r for r in rows if r["proxy_id"]]
     elif px == "bad":
-        rows = [r for r in rows if r["proxy_status"] == "bad"]
+        rows = [r for r in rows if r["proxy_status"] == "bad" or r["proxy_id"] and not r["proxy_url"]]
     if re.fullmatch(r"[A-Z]{2}", cc or ""):
         rows = [r for r in rows if (r["proxy_cc"] if r["proxy_id"] else r["last_country"]) == cc]
     return rows

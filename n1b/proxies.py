@@ -416,9 +416,9 @@ def check_many(ids: list[str]) -> None:
 
 
 def delete(ids: list[str]) -> int:
+    """Hồ sơ đang dùng vẫn giữ mã proxy đã xoá: lần mở sau app dừng lại hỏi, không lặng lẽ ra mạng bằng IP của máy."""
     n = 0
     for pid in ids:
-        db.ex("UPDATE profiles SET proxy_id='' WHERE proxy_id=?", (pid,))
         n += db.ex("DELETE FROM proxies WHERE id=?", (pid,)) or 0
     return n
 

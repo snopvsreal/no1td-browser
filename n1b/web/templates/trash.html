@@ -5,8 +5,8 @@
     <input type="hidden" name="ids" value="">
     <span class="sp"></span>
     <button class="btn" hx-post="/trash/restore" disabled data-need>Khôi phục</button>
-    <button class="btn danger" hx-post="/trash/purge" disabled data-need data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn hồ sơ đã chọn? Cookie và dữ liệu mất hẳn, không khôi phục được.">Xoá vĩnh viễn</button>
-    <button class="btn ghost danger" hx-post="/trash/empty" data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn toàn bộ {{ rows|length }} hồ sơ trong thùng rác? Không khôi phục được.">Dọn thùng rác</button>
+    <button class="btn danger" hx-post="/trash/purge" disabled data-need data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn hồ sơ đã chọn? Cookie và dữ liệu mất hẳn. Mật khẩu và 2FA đã lưu vẫn ở trang Tài khoản.">Xoá vĩnh viễn</button>
+    <button class="btn ghost danger" hx-post="/trash/empty" data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn toàn bộ {{ rows|length }} hồ sơ trong thùng rác? Cookie và dữ liệu mất hẳn. Mật khẩu và 2FA đã lưu vẫn ở trang Tài khoản.">Dọn thùng rác</button>
   </form>{% endif %}
 {% endblock %}
 {% block main %}
