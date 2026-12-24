@@ -1,9 +1,7 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon %}
-{% set secs = [('chung', 'Giao diện', 'sun'), ('engine', 'Trình duyệt', 'eng-chromium'), ('api', 'API và MCP', 'api'), ('keys', 'Phím tắt', 'kbd'), ('about', 'Thông tin', 'info')] %}
+{% from "_macros.html" import icon, seg %}
 {% block main %}
 <div class="set-wrap">
-  <nav class="set-nav" aria-label="Mục cài đặt">{% for k, v, ic in secs %}<a class="nav-i{% if tab == k %} on{% endif %}" title="{{ v }}" href="/settings?tab={{ k }}">{{ icon(ic) }}{{ v }}</a>{% endfor %}</nav>
   <div class="set-body" id="set-body" {% if eng|selectattr('state', 'equalto', 'running')|list %}hx-get="/settings?tab={{ tab }}" hx-trigger="every 3s [!document.hidden]" hx-disinherit="hx-select hx-swap hx-target" hx-select="#set-body" hx-swap="outerHTML"{% endif %}>
   <div class="set">
   {% if tab == 'chung' %}
@@ -13,6 +11,7 @@
     </div></div></div>
     <div class="row"><span class="lb">Mật độ bảng</span><div class="ctl"><div class="seg" role="radiogroup"><label><input type="radio" name="density" value="normal"><span>Thoáng</span></label><label><input type="radio" name="density" value="compact"><span>Gọn</span></label></div></div></div>
     <div class="row"><span class="lb">Ảnh xem trước cửa sổ</span><div class="ctl"><form hx-post="/settings/previews" hx-trigger="change" hx-swap="none"><label class="sw"><input type="checkbox" name="on" value="1" aria-label="Ảnh xem trước cửa sổ"{% if previews %} checked{% endif %}><i></i></label></form></div></div>
+    {% if in_app %}<div class="row"><span class="lb">Mở hồ sơ</span><div class="ctl"><form hx-post="/settings/open-in" hx-trigger="change" hx-swap="none">{{ seg('open_in', {'app': 'Trong app', 'window': 'Cửa sổ riêng'}, open_in) }}</form></div></div>{% endif %}
     <h2>Dữ liệu</h2>
     <div class="row"><span class="lb">Thư mục dữ liệu</span><div class="ctl"><code class="mono" style="overflow-wrap:anywhere">{{ data_dir }}</code><button class="btn sm" type="button" data-copy="{{ data_dir }}">{{ icon('copy', 14) }}Chép</button></div></div>
   {% elif tab == 'engine' %}
@@ -39,6 +38,36 @@ X-API-Key: (key ở trên){% endif %}</pre>
     {% set mcp = '{"mcpServers": {"no1tdBrowser": {"url": "http://127.0.0.1:' ~ port ~ '/mcp"}}}' %}
     <h2 style="display:flex;align-items:center;margin-bottom:8px">MCP cho Claude, Cursor<button class="btn sm" type="button" style="margin-left:auto" data-copy="{{ mcp }}">{{ icon('copy', 14) }}Chép</button></h2>
     <pre class="code">{{ mcp }}</pre>
+  {% elif tab == 'backup' %}
+    {% include "_backup_job.html" %}
+    <h2>Sao lưu ngay</h2>
+    <form hx-post="/backup/start" hx-target="#bk-job" hx-swap="outerHTML" autocomplete="off" hx-on::after-request="if(event.detail.successful) this.reset()">
+      <div class="row"><label for="bk-dir">Lưu vào</label><div class="ctl"><input type="text" id="bk-dir" name="folder" value="{{ bk.folder }}" spellcheck="false" required><button class="btn" type="button" data-pickdir="bk-dir">Chọn…</button></div></div>
+      <div class="row"><label for="bk-pw">Mật khẩu file</label><div class="ctl"><input type="password" id="bk-pw" name="pw" minlength="8" required autocomplete="new-password" placeholder="Từ 8 ký tự, quên là không mở lại được"></div></div>
+      <div class="row"><label for="bk-pw2">Nhập lại</label><div class="ctl"><input type="password" id="bk-pw2" name="pw2" minlength="8" required autocomplete="new-password"><button class="btn pri">Sao lưu</button></div></div>
+    </form>
+    <h2>Tự động</h2>
+    <div id="ba-box"><form id="ba" hx-post="/backup/auto" hx-swap="none" hx-trigger="change" autocomplete="off" data-pw="{{ '1' if bk.pw }}">
+      <div class="row"><span class="lb">Tự sao lưu</span><div class="ctl"><label class="sw"><input type="checkbox" name="on" value="1" aria-label="Tự sao lưu"{% if bk.on %} checked{% endif %}><i></i></label>{{ seg('every', {'day': 'Mỗi ngày', 'week': 'Mỗi tuần'}, bk.every) }}</div></div>
+      <div class="row"><label for="ba-keep">Giữ lại</label><div class="ctl"><input type="number" id="ba-keep" name="keep" min="1" max="60" value="{{ bk.keep }}" style="width:84px"> bản mới nhất</div></div>
+      <div class="row"><label for="ba-dir">Lưu vào</label><div class="ctl"><input type="text" id="ba-dir" name="folder" value="{{ bk.folder }}" spellcheck="false"><button class="btn" type="button" data-pickdir="ba-dir">Chọn…</button></div></div>
+      <div class="row"><span class="lb">Mật khẩu file</span><div class="ctl">{{ 'Đã đặt' if bk.pw else 'Chưa đặt' }}<button class="btn sm" type="button" data-ba-pw>{{ 'Đổi mật khẩu' if bk.pw else 'Đặt mật khẩu' }}</button></div></div>
+      {% if bk.last or bk.msg %}<div class="row"><span class="lb">Lần gần nhất</span><div class="ctl">{% if bk.msg %}<span class="err-t">{{ bk.msg }}</span>{% else %}{{ fmt_time(bk.last) }}{% endif %}</div></div>{% endif %}
+    </form>
+    <dialog class="dlg sm" id="dlg-bapw" aria-labelledby="bapw-h"><form hx-post="/backup/auto/pw" hx-swap="none" autocomplete="off">
+      <input type="hidden" name="on" value="">
+      <div class="dlg-h"><h2 id="bapw-h">{{ 'Đổi mật khẩu file sao lưu' if bk.pw else 'Đặt mật khẩu file sao lưu' }}</h2></div>
+      <div class="dlg-b" style="display:grid;gap:12px">
+        <label class="fld"><span>Mật khẩu</span><input type="password" name="pw" minlength="8" required autocomplete="new-password" placeholder="Từ 8 ký tự, quên là không mở lại được"></label>
+        <label class="fld"><span>Nhập lại</span><input type="password" name="pw2" minlength="8" required autocomplete="new-password"></label>
+        <p class="err-t" data-err role="alert"></p></div>
+      <div class="dlg-f"><button class="btn" type="button" data-close>Huỷ</button><button class="btn pri" data-go>Lưu mật khẩu</button></div></form></dialog></div>
+    <h2>Khôi phục</h2>
+    <form hx-post="/backup/inspect" hx-target="#bk-see" hx-swap="innerHTML" autocomplete="off">
+      <div class="row"><label for="br-file">File sao lưu</label><div class="ctl"><input type="text" id="br-file" name="path" spellcheck="false" required placeholder="D:\Sao luu\no1tdBrowser-….n1b"><button class="btn" type="button" data-pickfile="br-file">Chọn…</button></div></div>
+      <div class="row"><label for="br-pw">Mật khẩu file</label><div class="ctl"><input type="password" id="br-pw" name="pw" required autocomplete="off"><button class="btn">Mở file</button></div></div>
+      <div id="bk-see"></div>
+    </form>
   {% elif tab == 'keys' %}
     <h2>Phím tắt</h2>
     <div class="keys">
@@ -46,8 +75,8 @@ X-API-Key: (key ở trên){% endif %}</pre>
     </div>
   {% else %}
     <h2>no1tdBrowser {{ version }}</h2>
-    <div class="row"><span class="lb">Nhân Chromium</span><div class="ctl">Dựa trên ShardX SDK (MIT)</div></div>
-    <div class="row"><span class="lb">Nhân Firefox</span><div class="ctl">Camoucat (MPL-2.0), camoucore (MIT)</div></div>
+    <div class="row"><span class="lb">no1tdChromium</span><div class="ctl">Dựa trên ShardX SDK, Chromium (MIT, BSD)</div></div>
+    <div class="row"><span class="lb">no1tdFirefox</span><div class="ctl">Dựa trên Camoucat, Firefox (MPL-2.0), camoucore (MIT)</div></div>
     <div class="row"><span class="lb">Giao diện</span><div class="ctl">Be Vietnam Pro (OFL), htmx (BSD)</div></div>
   {% endif %}
   </div></div>

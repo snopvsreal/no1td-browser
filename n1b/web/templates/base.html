@@ -6,25 +6,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/icon.png">
 <link rel="stylesheet" href="/static/app.css?v={{ css_v }}">
+<link rel="stylesheet" href="/static/appview.css?v={{ css_v }}">
 <script>
 (function () {
   var h = document.documentElement, g = function (k) { return localStorage.getItem("n1b-" + k); }, t = g("theme");
   if (t === "light" || t === "dark") h.dataset.theme = t;
+  if (innerWidth <= 1100 || g("side-min") === "1") h.classList.add("side-min");
   h.dataset.density = g("density") || "normal"; h.dataset.hide = g("hide") === null ? "created notes" : g("hide");
-  if (g("side-min") === "1") h.classList.add("side-min");
   if (window.pywebview || /n1b-app/.test(navigator.userAgent)) h.classList.add("in-app");
 })();
 </script>
 <script src="/static/htmx.min.js"></script>
 <script src="/static/app.js?v={{ css_v }}"></script>
+<script src="/static/appview.js?v={{ css_v }}"></script>
 </head>
 <body hx-boost="true">
 <a class="skip" href="#main" hx-boost="false">Tới nội dung chính</a>
-<div class="app" data-rev="{{ rev }}">
+<div class="app" data-rev="{{ rev }}"{% if sel %} data-sel="{{ sel }}"{% endif %}>
   <div class="corner">
-    <img class="logo" src="/static/icon.png" alt="">
+    <svg class="logo" viewBox="60 60 392 392" width="24" height="24" aria-hidden="true"><path fill="#14201d" d="M60 60h392v392H60z"/><path fill="#f2f3f1" fill-rule="evenodd" d="M96 120h321v273H96zM122 179v188h269V179z"/><g fill="none" stroke="#3fbdad"><circle cx="256.500" cy="286" r="12" fill="#3fbdad" stroke="none"/><path stroke-width="22" d="M225 274a34 34 0 1 1 0 24M191 262a69 69 0 1 1 20 77"/></g></svg>
     <b>no1tdBrowser</b>
-    <button class="side-fold" type="button" data-side-fold title="Thu / mở menu" aria-label="Thu / mở menu">{{ icon('sidebar', 16) }}</button>
+    <button class="side-fold" type="button" data-side-fold title="Thu / mở cột trái" aria-label="Thu / mở cột trái">{{ icon('sidebar', 16) }}</button>
   </div>
   <header class="topbar">
     <div class="tb-l">{% block top %}<h1>{{ title }}</h1>{% endblock %}</div>
@@ -36,35 +38,37 @@
       </div>
     </div>
   </header>
-  <nav class="side" aria-label="Menu chính">
-    <div class="split new">
-      <a class="btn pri" href="/profiles/new" title="Tạo hồ sơ">{{ icon('plus', 16) }}<span>Tạo hồ sơ</span></a>
-      <details class="menu" data-align="left"><summary class="btn pri" aria-label="Cách tạo khác" title="Cách tạo khác">{{ icon('down', 14) }}</summary>
-        <div class="pop"><a href="/profiles/new?bulk=1">{{ icon('copy', 16) }}Tạo hàng loạt</a><a href="/fingerprints">{{ icon('finger', 16) }}Tạo từ mẫu máy</a><a href="/profiles/import">{{ icon('upload', 16) }}Nhập từ file</a></div></details>
+  {% macro item(k, ic, label, href, n, sub, sec) %}<a class="nav-i{% if active == k %} on{% endif %}{% if sub %} sub{% endif %}{% if sec %} sec{% endif %}" href="{{ href }}"{% if active == k %} aria-current="page"{% endif %} data-tip="{{ label }}"{% if n %} data-tip-n="{{ n }}"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if n %}<em class="n">{{ n }}</em>{% endif %}</a>{% endmacro %}
+  {% macro group(g) %}{% set open = active == g[0] or active in g[5]|map(attribute=0) %}{{ item(g[0], g[1], g[2], g[3], g[4], 0, open and active != g[0]) }}
+      {% if g[5] %}<div class="nav-sub"{% if not open %} hidden{% endif %}>{% for s in g[5] %}{{ item(s[0], s[1], s[2], s[3], s[4], 1, 0) }}{% endfor %}</div>{% endif %}{% endmacro %}
+  {% macro find() %}<button class="nav-i cmdk" type="button" data-cmd data-tip="Tìm nhanh" data-tip-n="Ctrl K">{{ icon('search') }}<span>Tìm nhanh</span><kbd>Ctrl K</kbd></button>{% endmacro %}
+  <nav class="side{% if in_app %} main-b{% endif %}" aria-label="Menu chính">
+    {% if in_app %}<details class="menu" data-align="left"><summary class="nav-i" data-tip="Tạo hồ sơ">{{ icon('plus') }}<span>Tạo hồ sơ</span></summary>
+      <div class="pop"><a href="/profiles/new">{{ icon('plus', 16) }}Tạo hồ sơ</a><a href="/profiles/new?bulk=1">{{ icon('copy', 16) }}Tạo hàng loạt</a><a href="/fingerprints">{{ icon('finger', 16) }}Tạo từ mẫu máy</a><a href="/profiles/import">{{ icon('upload', 16) }}Nhập từ file</a></div></details>{% endif %}
+    {{ find() }}
+    {% if in_app %}
+    <div id="plist" class="bvl-l" hx-preserve aria-label="Hồ sơ" role="group"></div>{% endif %}
+    <div class="side-m">
+      {% for g in nav %}{{ group(g) }}
+      {% endfor %}
     </div>
-    <button class="nav-i cmdk" type="button" data-cmd title="Tìm hồ sơ, trang, lệnh (Ctrl K)" aria-label="Tìm và chạy lệnh">{{ icon('search') }}<span>Tìm nhanh</span><kbd>Ctrl K</kbd></button>
-    {% for items in (nav_main, nav_auto, nav_sys) %}
-    <hr>
-    {% for k, ic, label, href, n in items %}
-    <a class="nav-i{% if active == k %} on{% endif %}" href="{{ href }}" title="{{ label }}">{{ icon(ic) }}<span>{{ label }}</span>{% if n %}<em class="n">{{ n }}</em>{% endif %}</a>
-    {% endfor %}{% endfor %}
   </nav>
   <main class="main" id="main" tabindex="-1">
     {% block main %}{% endblock %}
   </main>
   {% include "_dock.html" %}
 </div>
-<div id="toasts" popover="manual" role="status" aria-live="polite"></div>
+<div id="toasts" popover="manual" role="status" aria-live="polite" hx-preserve></div>
 <dialog class="dlg sm" id="ask" aria-labelledby="ask-h">
   <div class="dlg-h"><h2 id="ask-h"></h2></div>
   <div class="dlg-b"><p></p></div>
-  <div class="dlg-f"><button class="btn" type="button" data-no data-close>Huỷ</button><button class="btn pri" type="button" data-ok></button></div>
+  <div class="dlg-f"><button class="btn" type="button" data-no data-close>Huỷ</button><button class="btn" type="button" data-alt hidden></button><button class="btn pri" type="button" data-ok></button></div>
 </dialog>
 <dialog class="dlg" id="dlg"></dialog>
 <dialog id="cmd" aria-label="Tìm và chạy lệnh">
   <input type="text" placeholder="Tìm hồ sơ, trang, lệnh" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-label="Tìm hồ sơ, trang, lệnh">
   <ul id="cmd-list" role="listbox"></ul>
-  <div class="cmd-f"><span><kbd>Enter</kbd> Mở</span><span><kbd>Shift Enter</kbd> Xem chi tiết</span><span><kbd>Esc</kbd> Đóng</span></div>
+  <div class="cmd-f"><span><kbd>Enter</kbd> <b>Xem</b></span><span class="cmd-s"><kbd>Shift Enter</kbd> Mở trình duyệt</span><span><kbd>Esc</kbd> Đóng</span></div>
 </dialog>
 {% block scripts %}{% endblock %}
 </body>

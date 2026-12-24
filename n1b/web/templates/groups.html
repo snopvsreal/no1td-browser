@@ -1,12 +1,15 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block main %}
-<div class="page">
+{% block top %}<h1>{{ title }}</h1>
   <form class="bar" hx-post="/groups/add" hx-swap="none">
+    <span class="sp"></span>
     <input type="text" name="name" placeholder="Tên nhóm mới" maxlength="60" style="width:280px" aria-label="Tên nhóm mới">
     <button class="btn pri">{{ icon('plus', 16) }}Thêm nhóm</button>
   </form>
-  <div class="tbl-wrap" id="gtable" style="margin-top:12px" data-live hx-get="/groups" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#gtable" hx-swap="outerHTML">
+{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="tbl-wrap" id="gtable" data-live hx-get="/groups" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#gtable" hx-swap="outerHTML">
     <table class="t">
       <thead><tr><th>Nhóm</th><th style="width:250px">Màu</th><th style="width:130px">Hồ sơ</th><th class="c-act" style="width:80px"></th></tr></thead>
       <tbody>

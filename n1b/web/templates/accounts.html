@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% macro cp(a, what, label) %}<button class="btn sm ghost icon" type="button" hx-post="/accounts/{{ a.id }}/copy/{{ what }}" hx-swap="none" title="{{ label }}" aria-label="{{ label }} của {{ a.username }}">{{ icon('copy', 14) }}</button>{% endmacro %}
+{% block top %}<h1>{{ title }}</h1>
+  <form class="bar" hx-get="/accounts" hx-target="#xtable" hx-select="#xtable" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, input changed delay:250ms from:[data-search]">
+    <label class="search">{{ icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Trang, tên đăng nhập, hồ sơ, ghi chú" data-search aria-label="Tìm tài khoản"></label>
+    <select name="site" aria-label="Trang web"><option value="">Mọi trang</option>{% for s in sites %}<option value="{{ s.site }}"{% if s.site == site %} selected{% endif %}>{{ s.site }} ({{ s.n }})</option>{% endfor %}</select>
+    <input type="hidden" name="loose" value="{{ loose }}">
+    <span class="sp"></span>
+    <button class="btn" type="button" onclick="document.getElementById('dlg-imp').showModal()">{{ icon('upload', 16) }}<span class="lbl">Nhập nhiều</span></button>
+    <button class="btn pri" type="button" data-acc="" data-dup>{{ icon('plus', 16) }}Thêm tài khoản</button>
+  </form>
+{% endblock %}
+{% block main %}
+<div class="page">
+  <div id="xtable" class="list" hx-get="{{ live_url }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#xtable" hx-swap="outerHTML" data-live>
+    <div class="tabs"><a class="tab{% if not loose %} on{% endif %}" href="/accounts">Tất cả<span class="n">{{ cnt.all }}</span></a><a class="tab{% if loose %} on{% endif %}" href="/accounts?loose=1">Chưa gắn hồ sơ<span class="n">{{ cnt.loose }}</span></a></div>
+    <form class="selbar" hidden hx-post="/accounts/delete" hx-swap="none"><input type="hidden" name="ids" value=""><span class="cnt"><b>0</b> đã chọn</span>
+      <button class="btn sm ghost danger" hx-confirm="Xoá các tài khoản đã chọn? Mật khẩu và khoá 2FA đã lưu mất hẳn." data-ok="Xoá tài khoản">{{ icon('trash', 14) }}Xoá</button>
+      <span style="flex:1"></span><button class="btn sm ghost icon" type="button" data-xunsel title="Bỏ chọn" aria-label="Bỏ chọn">{{ icon('x', 14) }}</button></form>
+    {% if rows %}
+    <div class="tbl-wrap"><table class="t">
+      <thead><tr><th class="c-chk"><input type="checkbox" class="chk" id="xall" aria-label="Chọn tất cả"></th><th style="width:15%">Trang web</th><th>Tên đăng nhập</th><th style="width:108px">Mật khẩu</th><th style="width:140px">Mã 2FA</th><th style="width:15%">Hồ sơ</th><th class="c-notes" style="width:14%">Ghi chú</th><th style="width:120px"></th></tr></thead>
+      <tbody>{% for a in rows %}<tr>
+        <td class="c-chk"><input type="checkbox" class="chk xchk" value="{{ a.id }}" aria-label="Chọn {{ a.username }}"></td>
+        <td><b class="ell" title="{{ a.site }}">{{ a.site }}</b></td>
+        <td><div class="ac-v"><span class="ell" title="{{ a.username }}">{{ a.username }}</span>{{ cp(a, 'user', 'Chép tên đăng nhập') }}</div></td>
+        <td>{% if a.has_pw %}<div class="ac-v"><span class="muted">••••••••</span>{{ cp(a, 'password', 'Chép mật khẩu') }}</div>{% else %}<span class="muted">Chưa có</span>{% endif %}</td>
+        <td>{% if a.has_otp %}<button class="otp" type="button" data-otp="{{ a.id }}" hx-post="/accounts/{{ a.id }}/copy/code" hx-swap="none" title="Chép mã 2FA"><b class="num">••• •••</b><small class="num"></small></button>{% else %}<span class="muted">Chưa có</span>{% endif %}</td>
+        <td>{% if a.pname %}<a class="ell" href="/profiles/{{ a.profile_id }}" title="{{ a.pname }}">{{ a.pname }}</a>{% else %}<span class="muted">Chưa gắn</span>{% endif %}</td>
+        <td class="c-notes muted"><span class="ell" title="{{ a.notes }}">{{ a.notes }}</span></td>
+        <td><div class="ac-v" style="justify-content:flex-end"><button class="btn sm" type="button" hx-post="/accounts/{{ a.id }}/fill" hx-swap="none"{% if not a.pname %} disabled title="Gắn tài khoản với một hồ sơ trước"{% else %} title="Điền vào trang đăng nhập của hồ sơ"{% endif %}>Điền</button>
+          <details class="menu"><summary class="btn sm ghost icon" title="Thao tác" aria-label="Thao tác với {{ a.username }}">{{ icon('vmore', 16) }}</summary><div class="pop"><button type="button" data-acc="{{ a.id }}">{{ icon('edit', 16) }}Sửa</button><hr><button class="danger" hx-post="/accounts/delete" hx-vals='{"ids":"{{ a.id }}"}' hx-swap="none" hx-confirm="Xoá {{ a.username }} ở {{ a.site }}? Mật khẩu và khoá 2FA đã lưu mất hẳn." data-ok="Xoá tài khoản">{{ icon('trash', 16) }}Xoá</button></div></details></div></td>
+      </tr>{% endfor %}</tbody></table></div>
+    {% else %}
+    <div class="empty"><span class="win">{{ icon('key', 24) }}</span><h3>{{ 'Không có tài khoản khớp' if q or loose or site else 'Thêm tài khoản đầu tiên' }}</h3>{% if q or loose or site %}<a class="btn" href="/accounts">Bỏ lọc</a>{% else %}<button class="btn pri" type="button" data-acc="" data-first>{{ icon('plus', 16) }}Thêm tài khoản</button>{% endif %}</div>
+    {% endif %}
+    <div class="foot"><span>{{ rows|length }} tài khoản</span></div>
+  </div>
+</div>
+<dialog class="dlg" id="dlg-imp"><form hx-post="/accounts/import" hx-swap="none" autocomplete="off" hx-on::after-request="if(event.detail.successful){this.closest('dialog').close();this.reset()}">
+  <div class="dlg-h"><h2>Nhập nhiều tài khoản</h2><button class="btn sm ghost icon x" type="button" data-close aria-label="Đóng">{{ icon('x', 16) }}</button></div>
+  <div class="dlg-b">
+    <div class="row"><label for="im-site">Trang web</label><div class="ctl"><input type="text" id="im-site" name="site" placeholder="facebook.com" required></div></div>
+    <div class="row top"><label for="im-text">Danh sách</label><div class="ctl"><textarea id="im-text" name="text" rows="10" class="mono" required spellcheck="false" placeholder="tên đăng nhập|mật khẩu|khoá 2FA&#10;hoặc dán 3 cột từ Excel"></textarea></div></div>
+    <div class="row"><span class="lb">Hồ sơ</span><div class="ctl"><label class="sw"><input type="checkbox" name="assign" value="1" checked><i></i>Gắn lần lượt, bỏ qua hồ sơ đã có tài khoản ở trang này</label></div></div>
+    <div class="row"><label for="im-group">Trong nhóm</label><div class="ctl"><select id="im-group" name="group"><option value="">Mọi hồ sơ</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div></div>
+  </div>
+  <div class="dlg-f"><button class="btn" type="button" data-close>Huỷ</button><button class="btn pri">Thêm tài khoản</button></div></form></dialog>
+{% endblock %}

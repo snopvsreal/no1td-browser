@@ -100,7 +100,9 @@ def forget(alive: set[str]) -> None:
 
 
 def focus(pid: str) -> bool:
-    from . import winarrange
+    from . import appview, winarrange
+    if appview.raise_(pid):
+        return True
     h = winarrange.main_window(pid)
     if h:
         winarrange.focus(h)

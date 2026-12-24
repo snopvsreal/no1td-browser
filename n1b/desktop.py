@@ -23,6 +23,8 @@ class WindowApi:
         from . import winchrome
         w = self._window
         if act == "min":
+            from . import native_pane
+            native_pane.before_minimize()
             w.minimize()
         elif act == "max":
             w.restore() if winchrome.is_maximized(w.native) else w.maximize()
@@ -67,9 +69,21 @@ def _frameless(window, url: str) -> None:
             time.sleep(0.1)
             form = window.native
         form.Invoke(Action(lambda: (winchrome.install(form), winchrome.enable_drag_regions(form))))
+        from . import native_pane                # hồ sơ mở trong app: cửa sổ trình duyệt bám theo cửa sổ này
+        form.Invoke(Action(lambda: native_pane.set_host(form.Handle.ToInt64(), form.browser.webview.Handle.ToInt64(),
+                                                        lambda: form.BeginInvoke(Action(lambda: (form.Activate(), form.browser.webview.Focus()))))))
+        winchrome.listeners.append(native_pane.host_changed)
+        from . import appview
+        appview.recover()                       # trước khi tải giao diện: trang hỏi /appview ngay lúc vào
     except Exception as e:
         print("Không bật được khung cửa sổ tự vẽ:", e, flush=True)
     _wait(url)
+    try:
+        from . import appview
+        if appview.available():             # vào thẳng màn trình duyệt
+            url += "/browser"
+    except Exception:
+        pass
     window.load_url(url)
 
 
@@ -88,9 +102,13 @@ def main() -> None:
         return
     import ctypes
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-    from . import profiles, rpa
+    from . import backup, profiles, rpa
     threading.Thread(target=_serve, args=(PORT,), daemon=True, name="server").start()
+    from .engines import chromium
+    threading.Thread(target=chromium.named, daemon=True, name="named").start()      # tên + trang chủ của nhân (1 lần)
     rpa.scheduler()
+    backup.scheduler()
+    profiles.watch_proxies()
     w, h = 1440, 880
     try:
         s = webview.screens[0]
@@ -104,6 +122,8 @@ def main() -> None:
     api._window = win
 
     def closing():
+        if backup.job.get("state") == "running" and not win.create_confirmation_dialog("Thoát no1tdBrowser", "Đang sao lưu hoặc khôi phục. Dừng lại và thoát?"):
+            return False
         try:
             n = len(profiles.running_ids())
         except Exception:

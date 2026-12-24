@@ -1,0 +1,11 @@
+{% from "_macros.html" import icon, seg, px_opt %}
+{# đổi proxy ngay trong ô trình duyệt không mở được: các ô khác vẫn thấy #}
+<form class="bv-card bv-px" hx-post="/profiles/{{ p.id }}/px" hx-swap="none" role="dialog" aria-label="Đổi proxy cho {{ p.name }}">
+  <div class="bvc-h">Đổi proxy cho {{ p.name }}</div>
+  <button type="button" class="bvb bvc-x" data-px-x title="Đóng" aria-label="Đóng">{{ icon('x', 16) }}</button>
+  {{ seg('src', {'store': 'Chọn từ kho', 'paste': 'Dán proxy mới'}, 'store' if pxs else 'paste', () if pxs else ('store',)) }}
+  <div class="pxl" data-src="store"{% if not pxs %} hidden{% endif %}>{% for x in pxs %}{{ px_opt(x, 'radio', x.id == p.proxy_id) }}{% endfor %}</div>
+  <div class="pxn" data-src="paste"{% if pxs %} hidden{% endif %}><input type="text" name="text" class="mono" spellcheck="false" autocomplete="off" aria-label="Proxy" placeholder="host:port:user:pass">{{ seg('scheme', {'http': 'HTTP', 'https': 'HTTPS', 'socks5': 'SOCKS5'}, 'http') }}</div>
+  <p class="err-t" data-err role="alert"></p>
+  <div class="bvc-f"><button class="btn sm pri">Gán và mở lại</button><button type="button" class="btn sm" data-px-x>Huỷ</button></div>
+</form>

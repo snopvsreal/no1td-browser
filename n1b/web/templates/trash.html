@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, os_icon %}
-{% block top %}<h1>Thùng rác</h1>{% endblock %}
-{% block main %}
-<div class="page">
-  <form class="bar" id="trf" hx-swap="none">
+{% block top %}<h1>{{ title }}</h1>
+  {% if rows %}<form class="bar" id="trf" hx-swap="none">
     <input type="hidden" name="ids" value="">
+    <span class="sp"></span>
     <button class="btn" hx-post="/trash/restore" disabled data-need>Khôi phục</button>
     <button class="btn danger" hx-post="/trash/purge" disabled data-need data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn hồ sơ đã chọn? Cookie và dữ liệu mất hẳn, không khôi phục được.">Xoá vĩnh viễn</button>
-    <span class="sp"></span>
-    {% if rows %}<button class="btn ghost danger" hx-post="/trash/empty" data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn toàn bộ {{ rows|length }} hồ sơ trong thùng rác? Không khôi phục được.">Dọn thùng rác</button>{% endif %}
-  </form>
+    <button class="btn ghost danger" hx-post="/trash/empty" data-ok="Xoá vĩnh viễn" hx-confirm="Xoá vĩnh viễn toàn bộ {{ rows|length }} hồ sơ trong thùng rác? Không khôi phục được.">Dọn thùng rác</button>
+  </form>{% endif %}
+{% endblock %}
+{% block main %}
+<div class="page">
   {% if rows %}
-  <div class="tbl-wrap" style="margin-top:12px">
+  <div class="tbl-wrap" >
     <table class="t">
       <thead><tr><th class="c-chk"><input type="checkbox" class="chk" id="tall" aria-label="Chọn tất cả"></th><th>Hồ sơ</th><th style="width:180px">Nhóm</th><th style="width:160px">Đã xoá</th><th style="width:160px">Xoá hẳn sau</th></tr></thead>
       <tbody>
@@ -29,7 +30,7 @@
 </div>
 <script>
 (function () {
-  var f = document.getElementById("trf");
+  var f = document.getElementById("trf"); if (!f) return;
   function sync() { var ids = Array.from(document.querySelectorAll("input.tchk:checked")).map(function (b) { return b.value; });
     f.querySelector("[name=ids]").value = ids.join(","); f.querySelectorAll("[data-need]").forEach(function (b) { b.disabled = !ids.length; }); }
   document.querySelectorAll("input.tchk").forEach(function (b) { b.onchange = sync; });

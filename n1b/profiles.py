@@ -13,6 +13,8 @@ from .engines import EngineError
 TRASH_DAYS = 30
 _sessions: dict[str, engines.Session] = {}
 _opening: set[str] = set()
+_why: dict[str, str] = {}                  # hồ sơ đang bị giữ chỗ vì việc khác: lý do
+used: dict[str, dict] = {}                 # hồ sơ -> proxy lúc mở {px, url, bad} (đổi proxy khi đang chạy chỉ có tác dụng từ lần mở sau)
 _lock = threading.Lock()
 
 
@@ -32,6 +34,9 @@ def _row(r: dict | None) -> dict | None:
             r[k + "_d" if k == "settings" else k + "_l"] = json.loads(r.get(k) or json.dumps(d))
         except ValueError:
             r[k + "_d" if k == "settings" else k + "_l"] = d
+    s = r["settings_d"]
+    if s.get("webrtc") and s["webrtc"] == fp.NO_WEBRTC.get(r.get("engine")):       # hồ sơ cũ: ghi đúng cái nhân đang làm thật
+        s["webrtc"] = "replace"
     return r
 
 
@@ -67,9 +72,11 @@ def listing(group: str = "", q: str = "", sort: str = "default", tab: str = "all
         sql += " AND p.tags LIKE ?"
         args.append(f'%"{tag}"%')
     if q:
-        sql += " AND (p.name LIKE ? OR p.id LIKE ? OR p.notes LIKE ? OR p.tags LIKE ? OR g.name LIKE ? " \
-               "OR x.url LIKE ? OR x.ip LIKE ? OR p.last_ip LIKE ? OR p.seq = ?)"
-        args += [f"%{q}%"] * 8 + [int(q) if q.isdecimal() and len(q) < 10 else -1]
+        # gõ "8" là tìm hồ sơ số 8: số ngắn không khớp IP / cổng, mã hồ sơ chỉ khớp từ 6 ký tự (không thì ra gần hết danh sách)
+        cols = ["p.name", "p.notes", "p.tags", "g.name", "x.label"] + ([] if q.isdecimal() and len(q) < 4 else ["x.url", "x.ip", "p.last_ip"])
+        sql += " AND (" + db.like(*cols) + " OR p.seq = ? OR p.id LIKE ? OR p.id IN (SELECT profile_id FROM accounts WHERE instr(fold(username), ?) > 0))"
+        args += [db.fold(q)] * len(cols) + [int(q) if q.isdecimal() and len(q) < 10 else -1,
+                                    q.lower() + "%" if re.fullmatch(r"[0-9a-fA-F]{6,32}", q) else "-", db.fold(q)]
     for f in filters or []:                         # tìm nâng cao: {field, op: has|not|empty, value}
         col = {"name": "p.name", "notes": "p.notes", "tags": "p.tags", "proxy": "x.url", "group": "g.name",
                "id": "p.id"}.get(f.get("field"))
@@ -78,11 +85,11 @@ def listing(group: str = "", q: str = "", sort: str = "default", tab: str = "all
         if f.get("op") == "empty":
             sql += f" AND ({col} IS NULL OR {col}='' OR {col}='[]')"
         elif f.get("op") == "not":
-            sql += f" AND ({col} IS NULL OR {col} NOT LIKE ?)"
-            args.append(f"%{f.get('value', '')}%")
+            sql += f" AND ({col} IS NULL OR instr(fold({col}), ?) = 0)"
+            args.append(db.fold(f.get("value", "")))
         else:
-            sql += f" AND {col} LIKE ?"
-            args.append(f"%{f.get('value', '')}%")
+            sql += f" AND instr(fold({col}), ?) > 0"
+            args.append(db.fold(f.get("value", "")))
     sql += " ORDER BY " + ("p.deleted_at DESC" if trash else "p." + SORTS.get(sort, SORTS["default"]).replace(", ", ", p."))
     rows = [_row(r) for r in db.q(sql, args)]
     run = running_ids()
@@ -160,6 +167,7 @@ def create_bulk(count: int, base: str, engine: str, os_key: str, group_id=None, 
                 proxy_ids: list[str] | None = None, start: int = 1) -> list[str]:
     ids = []
     width = max(2, len(str(start + count - 1)))
+    settings = {**(settings or {}), "noise_seed": "0"}      # mỗi hồ sơ một kiểu nhiễu, không chép hạt đang chọn cho cả loạt
     for i in range(count):
         px = proxy_ids[i % len(proxy_ids)] if proxy_ids else ""
         ids.append(create(f"{base} {str(start + i).zfill(width)}".strip(), engine, os_key, group_id, tags, "",
@@ -196,22 +204,102 @@ def update(pid: str, **f) -> None:
     if "os" in f and f["os"] in fp.OS_CHOICES and p["engine"] in fp.OS_CHOICES[f["os"]][1] and f["os"] != p["os"]:
         sets.append("os=?")
         args.append(f["os"])
-        engines.get(p["engine"]).regenerate(pid, f["os"])
+        regenerate(pid, os_key=f["os"])
     if sets:
         db.ex(f"UPDATE profiles SET {', '.join(sets)} WHERE id=?", (*args, pid))
 
 
-def regenerate(pid: str, template: str = "") -> None:
+def switch_engine(pid: str, engine: str, os_key: str = "") -> tuple[int, str]:
+    """Đổi nhân của hồ sơ đã tạo: giữ tên, nhóm, proxy, ghi chú; chép cookie. Trả (số cookie, lời nhắc)."""
+    from . import engine_switch
+    p = get(pid)
+    if not p or p["deleted_at"]:
+        raise ProfileError("Không có hồ sơ này")
+    if engine not in fp.ENGINES or engine == p["engine"]:
+        raise ProfileError("Chọn trình duyệt khác với trình duyệt đang dùng")
+    if not engines.get(engine).installed():
+        raise ProfileError(f"Chưa tải {fp.ENGINES[engine]} — vào Cài đặt › Trình duyệt")
+    os_key = os_key or p["os"]
+    if os_key not in fp.OS_CHOICES or engine not in fp.OS_CHOICES[os_key][1]:
+        os_key = "windows"
+    if is_running(pid):
+        raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi trình duyệt")
+    with _lock:
+        if pid in _opening or pid in _sessions:
+            raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi trình duyệt")
+        _opening.add(pid)                   # giữ chỗ: không ai mở được trong lúc đổi
+    try:
+        n, warn = engine_switch.switch(p, engine, os_key)
+        if engine == "chrome":              # nhân này không dùng proxy, để lại thì không mở được
+            db.ex("UPDATE profiles SET proxy_id='' WHERE id=?", (pid,))
+    except (EngineError, OSError) as e:
+        raise ProfileError(f"Không đổi được trình duyệt, hồ sơ giữ như cũ: {e}") from e
+    finally:
+        with _lock:
+            _opening.discard(pid)
+    db.log(f"Đổi {p['name']} từ {fp.ENGINES[p['engine']]} sang {fp.ENGINES[engine]}, chép {n} cookie"
+           + (f" ({warn})" if warn else ""), "warn" if warn else "info", pid)
+    return n, warn
+
+
+def _print_file(p: dict):
+    return paths.PROFILES / p["id"] / ("fingerprint.json" if p["engine"] == "firefox" else "profile.json")
+
+
+def has_prev(p: dict) -> bool:
+    f = _print_file(p)
+    return p["engine"] != "chrome" and f.with_name("truoc_" + f.name).exists()
+
+
+def _unused(p: dict):
+    """File đánh dấu: dấu vân tay hiện tại mới tạo, hồ sơ chưa mở lần nào với nó."""
+    return paths.PROFILES / p["id"] / "vantay_chua_mo"
+
+
+def _print_os(raw: bytes, cur: str) -> str:
+    nav = json.loads(raw).get("navigator") or {}
+    t = f"{nav.get('platform', '')} {nav.get('user_agent') or nav.get('userAgent') or ''}"
+    return next((k for k, w in (("android", "Android"), ("macos", "Mac"), ("windows", "Win"), ("linux", "Linux")) if w in t), cur)
+
+
+def undo_regen(pid: str) -> None:
+    """Về dấu vân tay trước. Cái đang dùng đã mở lần nào thì đổi chỗ (bấm lần nữa = quay lại), chưa mở thì bỏ luôn."""
+    p = get(pid)
+    if not p or not has_prev(p):
+        raise ProfileError("Không có dấu vân tay trước đó")
+    if is_running(pid):
+        raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi dấu vân tay")
+    f = _print_file(p)
+    g = f.with_name("truoc_" + f.name)
+    a, b = f.read_bytes(), g.read_bytes()
+    f.write_bytes(b)
+    if _unused(p).exists():
+        g.unlink()
+        _unused(p).unlink()
+    else:
+        g.write_bytes(a)
+    db.ex("UPDATE profiles SET os=? WHERE id=?", (_print_os(b, p["os"]), pid))
+    db.log(f"Trả lại dấu vân tay trước của {p['name']}", profile_id=pid)
+
+
+def regenerate(pid: str, template: str = "", os_key: str = "") -> None:
     p = get(pid)
     if not p:
         raise ProfileError("Không có hồ sơ này")
     if is_running(pid):
         raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi dấu vân tay")
-    engines.get(p["engine"]).regenerate(pid, p["os"], template)
+    f = _print_file(p)
+    old = f.read_bytes() if f.exists() else b""
+    engines.get(p["engine"]).regenerate(pid, os_key or p["os"], template)
+    if old and not (_unused(p).exists() and has_prev(p)):   # bấm Tạo mới nhiều lần: vẫn giữ cái tài khoản đã dùng thật
+        f.with_name("truoc_" + f.name).write_bytes(old)
+    if p["engine"] != "chrome":
+        _unused(p).touch()
     db.log(f"Dấu vân tay mới cho {p['name']}", profile_id=pid)
 
 
 def clone(pid: str, n: int = 1) -> list[str]:
+    from . import look
     p = get(pid)
     if not p:
         raise ProfileError("Không có hồ sơ này")
@@ -223,7 +311,9 @@ def clone(pid: str, n: int = 1) -> list[str]:
         db.ex("INSERT INTO profiles(id, name, engine, os, group_id, tags, notes, proxy_id, settings, created, seq) "
               "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
               (new, f"{p['name']} (bản sao{'' if n == 1 else ' ' + str(i + 1)})"[:80], p["engine"], p["os"],
-               p["group_id"], p["tags"], p["notes"], p["proxy_id"], p["settings"], time.time(), seq))
+               p["group_id"], p["tags"], p["notes"], p["proxy_id"],
+               json.dumps({**(p["settings_d"] or {}), "noise_seed": "0"}, ensure_ascii=False), time.time(), seq))
+        look.copy(pid, new)
         out.append(new)
     return out
 
@@ -255,6 +345,9 @@ def purge(ids: list[str]) -> int:
         if is_running(pid):
             close(pid)
         shutil.rmtree(paths.PROFILES / pid, ignore_errors=True)
+        shutil.rmtree(paths.KEPT / pid, ignore_errors=True)
+        db.ex("DELETE FROM accounts WHERE profile_id=?", (pid,))
+        db.ex("DELETE FROM avatars WHERE profile_id=?", (pid,))
         n += db.ex("DELETE FROM profiles WHERE id=?", (pid,)) or 0
     return n
 
@@ -277,9 +370,14 @@ def clear_cache(pid: str) -> None:
 def clear_cookies(pid: str) -> None:
     if is_running(pid):
         raise ProfileError("Đóng hồ sơ trước khi xoá cookie")
-    d = paths.PROFILES / pid
+    kept = paths.KEPT / pid                 # cả dữ liệu nhân cũ, không thì đổi về là cookie hiện lại
+    for d in (paths.PROFILES / pid, *(kept.iterdir() if kept.is_dir() else ())):
+        _drop_cookies(d)
+
+
+def _drop_cookies(d) -> None:
     for f in ("Default/Cookies", "Default/Cookies-journal", "Default/Network/Cookies",
-              "Default/Network/Cookies-journal", "ud/cookies.sqlite", "ud/cookies.sqlite-wal"):
+              "Default/Network/Cookies-journal", "ud/cookies.sqlite", "ud/cookies.sqlite-wal", "pending_cookies.json"):
         (d / f).unlink(missing_ok=True)
 
 
@@ -327,8 +425,9 @@ def session(pid: str) -> engines.Session | None:
         return _sessions.get(pid)
 
 
-def open_(pid: str, headless: bool = False, robot: bool = False) -> engines.Session:
-    """robot=True: Quy trình / API mở để điều khiển (chỉ nhân Chrome gốc phân biệt, xem engines/chrome_goc.py)."""
+def open_(pid: str, headless: bool = False, robot: bool = False, app: bool = False) -> engines.Session:
+    """robot=True: Quy trình / API mở để điều khiển (chỉ nhân Chrome gốc phân biệt, xem engines/chrome_goc.py).
+    app=True: cửa sổ mở ngoài màn hình để ghim vào khung của app (appview.py)."""
     p = get(pid)
     if not p or p["deleted_at"]:
         raise ProfileError("Không có hồ sơ này")
@@ -338,7 +437,7 @@ def open_(pid: str, headless: bool = False, robot: bool = False) -> engines.Sess
                 raise ProfileError(f"{p['name']} đang mở tay — đóng lại để robot tự mở")
             return _sessions[pid]
         if pid in _opening:
-            raise ProfileError(f"{p['name']} đang mở")
+            raise ProfileError(f"{p['name']} {_why.get(pid) or 'đang mở'}")
         _opening.add(pid)
     try:
         mod = engines.get(p["engine"])
@@ -349,21 +448,26 @@ def open_(pid: str, headless: bool = False, robot: bool = False) -> engines.Sess
             url = proxies.resolve(p["proxy_id"])
             try:
                 proxies.reachable(url)
-            except proxies.ProxyError:
+            except proxies.ProxyDown:
                 if (proxies.get(p["proxy_id"]) or {}).get("kind") != "api":
                     raise
                 url = proxies.resolve(p["proxy_id"], force=True)
                 proxies.reachable(url)
         exts = extensions.paths_for(p)
-        kw = {"robot": robot} if p["engine"] == "chrome" else {}
+        kw = {"robot": robot} if p["engine"] == "chrome" else {"app": True} if app else {}
         s = mod.launch(pid, p["settings_d"], url, exts, headless=headless, **kw)
+        s.headless = headless
+        used[pid] = {"px": p["proxy_id"] or "", "url": url or "", "bad": ""}
         with _lock:
             _sessions[pid] = s
-        db.ex("UPDATE profiles SET last_run=? WHERE id=?", (time.time(), pid))
+        _unused(p).unlink(missing_ok=True)
+        db.ex("UPDATE profiles SET last_run=?, last_ip='', last_country='' WHERE id=?", (time.time(), pid))
         db.log(f"Mở {p['name']}", profile_id=pid)
-        threading.Thread(target=_after_open, args=(pid, s, url), daemon=True).start()
+        threading.Thread(target=_after_open, args=(pid, s, url, p["proxy_id"]), daemon=True).start()
         return s
     except (EngineError, proxies.ProxyError) as e:
+        if isinstance(e, proxies.ProxyDown):
+            proxies.mark_bad(p["proxy_id"], "Không kết nối được")
         db.log(f"Không mở được {p['name']}: {e}", "error", pid)
         raise ProfileError(str(e)) from e
     finally:
@@ -371,8 +475,8 @@ def open_(pid: str, headless: bool = False, robot: bool = False) -> engines.Sess
             _opening.discard(pid)
 
 
-def _after_open(pid: str, s, url: str | None) -> None:
-    """Sau khi mở: nạp cookie chờ sẵn (chỉ Chromium qua CDP), ghi IP ra ngoài."""
+def _after_open(pid: str, s, url: str | None, px: str = "") -> None:
+    """Sau khi mở: nạp cookie chờ sẵn (chỉ Chromium qua CDP), ghi IP ra ngoài (thanh địa chỉ hiện nước)."""
     pend = paths.PROFILES / pid / "pending_cookies.json"
     if pend.exists() and getattr(s, "endpoint", ""):
         try:
@@ -381,11 +485,70 @@ def _after_open(pid: str, s, url: str | None) -> None:
             pend.unlink(missing_ok=True)
         except Exception as e:
             db.log(f"Không nạp được cookie: {e}", "warn", pid)
-    try:
-        g = proxies.probe(url)
-        db.ex("UPDATE profiles SET last_ip=?, last_country=? WHERE id=?", (g["ip"], g["cc"], pid))
-    except Exception:
-        pass
+    for _ in range(2):
+        try:
+            if url and url.startswith("socks4"):        # không thử được kiểu này từ app
+                return
+            g = proxies.check(px, url) if px else {"ok": True, **proxies.probe(None)}
+            if session(pid) is not s:                    # đã đóng, có khi đã mở lại bằng proxy khác: IP này là của lần trước
+                return
+            if g["ok"]:
+                db.ex("UPDATE profiles SET last_ip=?, last_country=? WHERE id=?", (g["ip"], g["cc"], pid))
+                return
+        except Exception:
+            pass
+        time.sleep(4)
+
+
+# ---------------- proxy của hồ sơ đang chạy ----------------
+
+_miss: dict[str, int] = {}                 # địa chỉ proxy -> số lần liền không nối được
+
+
+def _look_proxies() -> None:
+    """Theo địa chỉ mà trình duyệt đang dùng THẬT: proxy xoay có thể đã sang địa chỉ khác trong khi trình duyệt vẫn ở địa chỉ lúc mở."""
+    now: dict[str, list] = {}                            # địa chỉ -> [(hồ sơ, mã proxy)]
+    for p in running_ids():
+        u = used.get(p) or {}
+        px = u.get("px") if u else (get(p) or {}).get("proxy_id")      # chưa có trong used: hồ sơ mở từ lần chạy app trước
+        url = u.get("url") or (proxies.get(px) or {}).get("url") if px else ""
+        if url:
+            now.setdefault(url, []).append((p, px))
+    for k in [k for k in _miss if k not in now]:
+        _miss.pop(k)
+    for url, L in now.items():
+        kho = [x for x in map(proxies.get, {px for _, px in L}) if x and x["url"] == url]
+        try:
+            proxies.reachable(url)
+        except proxies.ProxyDown:
+            _miss[url] = _miss.get(url, 0) + 1
+            if _miss[url] == 2:                          # hụt 1 lần có thể chỉ do mạng chập chờn
+                for p, px in L:
+                    if p in used:
+                        used[p]["bad"] = "Không kết nối được" if kho or not proxies.get(px) else "Proxy đã sang địa chỉ khác, đóng rồi mở lại hồ sơ"
+                for x in kho:
+                    proxies.mark_bad(x["id"], "Không kết nối được", url)
+                    db.log(f"Proxy {proxies.name(x)} mất kết nối", "error")
+        else:
+            again = _miss.pop(url, 0) >= 2
+            for p, _ in L:
+                if p in used:
+                    used[p]["bad"] = ""
+            for x in kho:                                # đang mang dấu lỗi mà cổng vẫn nối được: thử lại, 5 phút một lần
+                if again or x["status"] == "bad" and time.time() - (x["checked"] or 0) > 300:
+                    proxies.back(x["id"], url)
+
+
+def watch_proxies() -> None:
+    """Proxy chết giữa chừng thì màn trình duyệt phải báo. 30 giây một lần, chỉ nối thử tới cổng proxy, không gọi dịch vụ ngoài."""
+    def loop():
+        while True:
+            time.sleep(8 if 1 in _miss.values() else 30)      # vừa hụt 1 lần: thử lại sớm
+            try:
+                _look_proxies()
+            except Exception as e:      # noqa: BLE001
+                print("Xem proxy:", e, flush=True)
+    threading.Thread(target=loop, daemon=True, name="proxy-watch").start()
 
 
 def close(pid: str) -> None:

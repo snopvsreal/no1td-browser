@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, seg %}
+{% block top %}<h1>{{ title }}</h1>
+  {% if not edit %}<div class="bar"><span class="sp"></span><a class="btn pri" data-dup href="/tasks?edit=new">{{ icon('plus', 16) }}Tạo nhiệm vụ</a></div>{% endif %}
+{% endblock %}
 {% block main %}
 <div class="page">
   {% if edit %}
-  <form class="set" hx-post="/tasks/save" hx-swap="none" style="max-width:820px;overflow:auto;padding-bottom:20px">
+  <form class="ed-main" hx-post="/tasks/save" hx-swap="none" data-guard><div class="ed-body"><div class="set">
     <input type="hidden" name="id" value="{{ t.id if t else '' }}">
     <h2>{{ 'Sửa nhiệm vụ' if t else 'Nhiệm vụ mới' }}</h2>
     <div class="row"><label for="tasks-name">Tên</label><div class="ctl"><input id="tasks-name" type="text" name="name" value="{{ t.name if t else '' }}" placeholder="Lướt Facebook buổi sáng"></div></div>
-    <div class="row"><label for="tasks-flow_id">Quy trình</label><div class="ctl"><select id="tasks-flow_id" name="flow_id">{% for f in flows %}<option value="{{ f.id }}"{% if t and t.flow_id == f.id %} selected{% endif %}>{{ f.name }}</option>{% else %}<option value="">Chưa có quy trình</option>{% endfor %}</select></div></div>
+    <div class="row"><label for="tasks-flow_id">Quy trình</label><div class="ctl"><select id="tasks-flow_id" name="flow_id">{% for f in flows %}<option value="{{ f.id }}"{% if flow == f.id %} selected{% endif %}>{{ f.name }}</option>{% else %}<option value="">Chưa có quy trình</option>{% endfor %}</select></div></div>
     <div class="row"><span class="lb">Lịch</span><div class="ctl">{{ seg('schedule', {'once': '1 lần', 'daily': 'Hằng ngày', 'every': 'Mỗi N phút', 'manual': 'Chỉ chạy tay'}, t.schedule if t else 'once') }}</div></div>
     <div class="row" data-sch="once daily"><label for="tasks-at">Giờ chạy</label><div class="ctl"><input id="tasks-at" type="datetime-local" name="at" value="{{ fmt_time(t.at, '%Y-%m-%dT%H:%M') if t and t.at else '' }}"></div></div>
     <div class="row" data-sch="every"><label for="tasks-every_min">Lặp lại sau (phút)</label><div class="ctl"><input id="tasks-every_min" type="number" name="every_min" value="{{ t.every_min if t else 60 }}" min="0" style="width:110px"></div></div>
@@ -16,12 +19,12 @@
     <div class="row top"><span class="lb">Hồ sơ</span><div class="ctl" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;max-height:260px;overflow:auto">
       {% for p in profs %}<label class="ck"><input type="checkbox" class="chk" name="pid" value="{{ p.id }}"{% if t and p.id in t.profiles_l %} checked{% endif %}>{{ p.name }}</label>{% else %}<span class="muted">Chưa có hồ sơ no1tdBrowser</span>{% endfor %}</div></div>
     <script>(function () { var f = document.currentScript.closest("form"); function d() { f.querySelectorAll("[data-sch]").forEach(function (r) { r.hidden = r.dataset.sch.split(" ").indexOf(f.schedule.value) < 0; }); } f.addEventListener("change", d); d(); })();</script>
-    <div class="row"><span class="lb"></span><div class="ctl"><a class="btn" href="/tasks">Huỷ</a><button class="btn pri" data-save>Lưu nhiệm vụ</button></div></div>
+    </div></div>
+    <div class="ed-foot"><span class="dirty" data-dirty hidden><span class="dot warn"></span>Chưa lưu</span><span class="sp"></span><a class="btn" href="/tasks">Huỷ</a><button class="btn pri" data-save title="Ctrl S">Lưu nhiệm vụ</button></div>
   </form>
   {% else %}
-  <div class="bar"><span class="sp"></span><a class="btn pri" href="/tasks?edit=new">{{ icon('plus', 16) }}Tạo nhiệm vụ</a></div>
   {% if rows %}
-  <div class="tbl-wrap" style="margin-top:12px" data-live hx-get="/tasks" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select=".tbl-wrap" hx-swap="outerHTML">
+  <div class="tbl-wrap"  data-live hx-get="/tasks" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select=".tbl-wrap" hx-swap="outerHTML">
     <table class="t">
       <thead><tr><th style="width:56px">Bật</th><th>Nhiệm vụ</th><th class="c-tags" style="width:20%">Quy trình</th><th class="c-tags" style="width:90px">Hồ sơ</th><th class="c-last" style="width:130px">Lịch</th><th style="width:150px">Lần tới</th><th class="c-act" style="width:210px"></th></tr></thead>
       <tbody>
@@ -38,7 +41,7 @@
       </tbody>
     </table>
   </div>
-  {% else %}<div class="empty"><h3>{{ "Tạo nhiệm vụ đầu tiên" if flows else "Nhiệm vụ cần một quy trình để chạy" }}</h3>{% if flows %}<a class="btn pri" href="/tasks?edit=new">{{ icon('plus', 16) }}Tạo nhiệm vụ</a>{% else %}<a class="btn" href="/flows/new">Tạo quy trình trước</a>{% endif %}</div>{% endif %}
+  {% else %}<div class="empty"><span class="win">{{ icon('task', 24) }}</span><h3>{{ "Tạo nhiệm vụ đầu tiên" if flows else "Nhiệm vụ cần một quy trình để chạy" }}</h3>{% if flows %}<a class="btn pri" data-first href="/tasks?edit=new">{{ icon('plus', 16) }}Tạo nhiệm vụ</a>{% else %}<a class="btn" data-first href="/flows/new">Tạo quy trình trước</a>{% endif %}</div>{% endif %}
   {% endif %}
 </div>
 {% endblock %}

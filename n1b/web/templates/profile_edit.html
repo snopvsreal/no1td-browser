@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, os_icon, seg %}
-{% block top %}<a class="btn sm ghost icon" href="/" title="Quay lại danh sách" aria-label="Quay lại danh sách">{{ icon('back', 16) }}</a><h1>{% if p %}{{ p.name }}{% elif bulk %}Tạo hồ sơ hàng loạt{% else %}Tạo hồ sơ{% endif %}</h1>{% if p %}{% if running %}<span class="st run"><span class="dot run"></span>Đang chạy</span>{% endif %}{% endif %}{% endblock %}
+{% block top %}{% if p %}<button type="button" class="pav-b" id="phav" data-look="{{ p.id }}" title="Đổi ảnh, màu" aria-label="Đổi ảnh, màu của {{ p.name }}" data-live hx-get="/profiles/{{ p.id }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#phav" hx-swap="outerHTML">{{ pav(p, 28) }}</button>{% endif %}<h1>{% if p %}{{ p.name }}{% elif bulk %}Tạo hồ sơ hàng loạt{% else %}Tạo hồ sơ{% endif %}</h1>
+{% if p %}{% set u = '/profiles/' ~ p.id %}<div class="bar" id="phead" data-live hx-get="{{ u }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target hx-select-oob" hx-select="#phead" hx-select-oob="#ck-out" hx-swap="outerHTML">
+  {% if running %}<span class="st run"><span class="dot run"></span>Đang chạy</span>{% endif %}
+  <span class="sp"></span>
+  <details class="menu"><summary class="btn icon" title="Thao tác khác" aria-label="Thao tác khác">{{ icon('more', 16) }}</summary><div class="pop">
+    <button type="button" hx-post="{{ u }}/pin" hx-swap="none">{{ icon('star', 16) }}{{ 'Bỏ yêu thích' if p.pinned else 'Yêu thích' }}</button>
+    <button type="button" hx-post="{{ u }}/clone" hx-swap="none">{{ icon('copy', 16) }}Nhân bản</button>
+    <button type="button" hx-post="{{ u }}/shortcut" hx-swap="none">{{ icon('link', 16) }}Tạo lối tắt ngoài Desktop</button>
+    <button type="button" data-copy="{{ p.id }}">{{ icon('key', 16) }}Chép mã hồ sơ</button><hr>
+    <button type="button" class="danger" hx-post="/profiles/bulk" hx-vals='{"act":"trash","ids":"{{ p.id }}"}' hx-swap="none" hx-confirm="Xoá {{ p.name }}? {% if running %}Hồ sơ đang chạy sẽ bị đóng, rồi chuyển{% else %}Chuyển{% endif %} vào thùng rác, khôi phục được trong 30 ngày." data-ok="Xoá hồ sơ" hx-on::after-request="if(event.detail.successful) { n1bDirty(false); n1bGo('{{ '/browser' if in_app else '/' }}') }">{{ icon('trash', 16) }}Xoá</button></div></details>
+  {% if running %}<button class="btn" type="button" hx-post="{{ u }}/close" hx-swap="none">Đóng</button><button class="btn pri" type="button" hx-post="{{ u }}/focus" hx-swap="none">{{ icon('open', 16) }}Tới trình duyệt</button>
+  {% else %}<button class="btn pri{% if not opening %} if-clean{% endif %}" type="button" hx-post="{{ u }}/open" hx-swap="none"{% if opening %} disabled{% endif %}>{% if opening %}<i class="spin"></i>Đang mở{% else %}{{ icon('play', 16) }}Mở{% endif %}</button>
+  {% if not opening %}<button class="btn pri if-dirty" type="button" data-save-open>{{ icon('play', 16) }}Lưu và mở</button>{% endif %}{% endif %}
+</div>{% endif %}{% endblock %}
+{% macro pick(name, label, choices, value, first='Theo mẫu máy', attr='') -%}
+<label class="fld"{{ (' ' ~ attr)|safe if attr }}><span>{{ label }}</span><select name="{{ name }}"><option value="">{{ first }}</option>{% for k, v in (choices.items() if choices is mapping else choices) %}<option value="{{ k }}"{% if value|string == k|string %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{%- endmacro %}
+{% macro num(name, label, value, lo, hi, unit='') -%}
+<label class="fld"><span>{{ label }}{% if unit %} ({{ unit }}){% endif %}</span><input type="number" name="{{ name }}" value="{{ value }}" min="{{ lo }}" max="{{ hi }}"></label>
+{%- endmacro %}
 {% block main %}
 {% set eng = p.engine if p else 'chromium' %}
 <form class="ed" id="pform" data-guard hx-post="{{ '/profiles/' ~ p.id if p else '/profiles/new' }}" hx-swap="none">
@@ -8,9 +27,12 @@
   {% if bulk %}<input type="hidden" name="bulk" value="1">{% endif %}
   <div class="ed-main">
     <nav class="ed-tabs" role="tablist">
-      {% for k, v in [('chung', 'Chung'), ('proxy', 'Proxy'), ('vantay', 'Dấu vân tay'), ('nangcao', 'Nâng cao'), ('cookie', 'Cookie')] %}
-      <button type="button" role="tab" data-etab="{{ k }}"{% if k in ('proxy', 'vantay', 'cookie') %} data-hide="chrome"{% endif %} class="tab{% if tab == k %} on{% endif %}" aria-selected="{{ "true" if tab == k else "false" }}">{{ v }}</button>
+      {% for k, v in [('chung', 'Chung'), ('proxy', 'Proxy'), ('vantay', 'Dấu vân tay'), ('quyen', 'Quyền trang web'), ('nangcao', 'Nâng cao'), ('cookie', 'Cookie')] %}
+      <button type="button" role="tab" data-etab="{{ k }}"{% if k in ('proxy', 'vantay', 'quyen', 'cookie') %} data-hide="chrome"{% endif %} class="tab{% if tab == k %} on{% endif %}" aria-selected="{{ "true" if tab == k else "false" }}">{{ v }}</button>
       {% endfor %}
+      <details class="menu ed-pre" data-hide="chrome"><summary class="btn sm ghost">Mẫu cài đặt{{ icon('down', 14) }}</summary><div class="pop" id="presets">
+        {% include "_presets.html" %}
+      </div></details>
     </nav>
     <div class="ed-body">
 
@@ -23,10 +45,7 @@
         {% endif %}
         <div class="row"><span class="lb">Trình duyệt</span>
           <div class="ctl">
-            {% if p %}<span class="osbtn">{{ icon('eng-' + eng, 16) }}{{ fp.ENGINES[eng] }}</span><input type="hidden" name="engine" value="{{ eng }}">
-            {% else %}
-            <div class="seg">{% for k, v in fp.ENGINES.items() %}<label><input type="radio" name="engine" value="{{ k }}"{% if k == eng %} checked{% endif %}><span class="osbtn">{{ icon('eng-' + k, 16) }}{{ v }}{% if not installed[k] %}<small class="muted">&nbsp;· chưa tải</small>{% endif %}</span></label>{% endfor %}</div>
-            {% endif %}
+            <div class="seg"{% if p and running %} title="Đóng hồ sơ trước khi đổi trình duyệt"{% endif %}>{% for k, v in fp.ENGINES.items() %}<label><input type="radio" name="engine" value="{{ k }}"{% if k == eng %} checked{% elif p and (running or not installed[k]) %} disabled{% endif %}><span class="osbtn">{{ icon('eng-' + k, 16) }}{{ v }}{% if not installed[k] %}<small class="muted">&nbsp;· chưa tải</small>{% endif %}</span></label>{% endfor %}</div>
           </div></div>
         <div class="row"><span class="lb">Hệ điều hành</span>
           <div class="ctl"><div class="seg" id="os-seg">{% for k, v in fp.OS_CHOICES.items() %}<label><input type="radio" name="os" value="{{ k }}" data-engs="{{ v[1]|join(' ') }}"{% if k == (p.os if p else 'windows') %} checked{% endif %}{% if eng not in v[1] %} disabled{% endif %}><span class="osbtn">{{ os_icon(k) }}{{ v[0] }}</span></label>{% endfor %}</div></div></div>
@@ -41,8 +60,9 @@
         <div class="row top"><label for="f-notes">Ghi chú</label>
           <div class="ctl"><textarea id="f-notes" name="notes" rows="3" maxlength="2000">{{ p.notes if p else '' }}</textarea></div></div>
         {% endif %}
-        <div class="row"><label for="f-url">Trang khởi động</label>
-          <div class="ctl"><input type="text" id="f-url" name="start_url" value="{{ s.start_url }}" placeholder="https://"></div></div>
+        <div class="row" data-only="chromium"><span class="lb">Khi mở hồ sơ</span><div class="ctl">{{ seg('open_mode', fp.OPEN, s.open_mode) }}</div></div>
+        <div class="row top"><label for="f-url">Trang khởi động</label>
+          <div class="ctl"><textarea id="f-url" name="start_url" rows="2" placeholder="https://facebook.com&#10;https://mail.google.com">{{ s.start_url }}</textarea></div></div>
       </section>
 
       <section data-epanel="proxy"{% if tab != 'proxy' %} hidden{% endif %}>
@@ -62,25 +82,28 @@
             <div class="ctl">{{ seg('proxy_scheme', {'http': 'HTTP', 'https': 'HTTPS', 'socks5': 'SOCKS5', 'socks4': 'SOCKS4'}, 'http') }}</div></div>
           <div class="row top"><label for="f-ptext">{{ 'Danh sách proxy' if bulk else 'Proxy' }}</label>
             <div class="ctl"><textarea id="f-ptext" name="{{ 'bulk_proxies' if bulk else 'proxy_text' }}" rows="{{ 6 if bulk else 2 }}" class="mono" placeholder="host:port:user:pass&#10;socks5://user:pass@host:port&#10;user:pass@host:port {ghi chú}"></textarea></div></div>
+          {% if bulk %}<div class="row"><span class="lb"></span><div class="ctl"><label class="sw"><input type="checkbox" name="share" value="1"><i></i>Dùng chung cho đủ</label></div></div>{% endif %}
         </div>
         <div class="ed-sec">Định danh mạng</div>
-        <div class="row"><span class="lb">WebRTC</span><div class="ctl">{{ seg('webrtc', fp.WEBRTC, s.webrtc) }}</div></div>
+        <div class="row"><span class="lb">WebRTC</span><div class="ctl"><span data-caps="webrtc">{{ seg('webrtc', fp.WEBRTC, s.webrtc) }}</span></div></div>
                 <div class="row"><span class="lb">Múi giờ</span><div class="ctl">{{ seg('tz', fp.TZ, s.tz) }}</div></div>
-        <div class="sub-box" data-dep="tz=custom"{% if s.tz != 'custom' %} hidden{% endif %}><input type="text" aria-label="Múi giờ" name="tz_value" value="{{ s.tz_value }}" placeholder="Asia/Ho_Chi_Minh" list="tzlist"><datalist id="tzlist">{% for z in ['Asia/Ho_Chi_Minh','Asia/Bangkok','Asia/Singapore','Asia/Tokyo','Asia/Shanghai','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles','Australia/Sydney'] %}<option value="{{ z }}">{% endfor %}</datalist></div>
+        <div class="sub-box" data-dep="tz=custom"{% if s.tz != 'custom' %} hidden{% endif %}><input type="text" aria-label="Múi giờ" name="tz_value" value="{{ s.tz_value }}" placeholder="Asia/Ho_Chi_Minh" list="tzlist"><datalist id="tzlist">{% for z in zones %}<option value="{{ z }}">{% endfor %}</datalist></div>
         <div class="row"><span class="lb">Vị trí</span><div class="ctl">{{ seg('geo', fp.GEO, s.geo) }}</div></div>
         <div class="sub-box" data-dep="geo=custom"{% if s.geo != 'custom' %} hidden{% endif %}>
           <div style="display:grid;grid-template-columns:1fr 1fr 120px;gap:8px"><label class="fld"><span>Vĩ độ</span><input type="text" name="lat" value="{{ s.lat }}" placeholder="21.0285" inputmode="decimal"></label><label class="fld"><span>Kinh độ</span><input type="text" name="lng" value="{{ s.lng }}" placeholder="105.8542" inputmode="decimal"></label><label class="fld"><span>Sai số (m)</span><input type="text" name="acc" value="{{ s.acc }}" inputmode="numeric"></label></div>
         </div>
         <div class="row" data-dep="geo!=block"{% if s.geo == 'block' %} hidden{% endif %}><span class="lb">Khi trang xin vị trí</span><div class="ctl">{{ seg('geo_prompt', fp.GEO_PROMPT, s.geo_prompt) }}</div></div>
         <div class="row"><span class="lb">Ngôn ngữ</span><div class="ctl">{{ seg('lang', fp.LANG, s.lang) }}</div></div>
-        <div class="sub-box" data-dep="lang=custom"{% if s.lang != 'custom' %} hidden{% endif %}><select name="lang_value" aria-label="Ngôn ngữ">{% for k, v in fp.LANG_CHOICES.items() %}<option value="{{ k }}"{% if s.lang_value == k %} selected{% endif %}>{{ v }} · {{ k }}</option>{% endfor %}</select></div>
+        <div class="sub-box" data-dep="lang=custom"{% if s.lang != 'custom' %} hidden{% endif %}><select name="lang_value" aria-label="Ngôn ngữ">{% for k, v in fp.LANG_CHOICES.items() %}<option value="{{ k }}"{% if s.lang_value == k %} selected{% endif %}>{{ v }} · {{ k }}</option>{% endfor %}</select>
+          <label class="fld"><span>Ngôn ngữ phụ</span><input type="text" name="langs_extra" value="{{ s.langs_extra }}" placeholder="en-US, en"></label></div>
       </section>
 
       <section data-epanel="vantay"{% if tab != 'vantay' %} hidden{% endif %}>
         {% if p %}
-        <div class="row"><span class="lb">Dấu vân tay</span>
-          <div class="ctl"><span class="small" style="flex:1;min-width:240px">{{ info.template or info.ua or '' }}</span>
-            <button class="btn sm" type="button" hx-post="/profiles/{{ p.id }}/regen" hx-swap="none" hx-confirm="Tạo dấu vân tay mới cho {{ p.name }}? Cookie và đăng nhập giữ nguyên." data-ok="Tạo mới">{{ icon('shuffle', 14) }}Tạo mới</button></div></div>
+        <div class="row" id="fp-own" data-cur-eng><span class="lb">Mẫu máy</span>
+          <div class="ctl"><span class="small ell" style="flex:1;min-width:160px" title="{{ info.ua or '' }}" data-gpu="{{ info.webgl or '' }}">{{ info.webgl or info.template or '' }}{% if info.version %} <span class="muted">· {{ info.version }}</span>{% endif %}</span>
+            {% if has_prev %}<button class="btn sm ghost" type="button" hx-post="/profiles/{{ p.id }}/regen?undo=1" hx-swap="none" hx-confirm="Dùng lại dấu vân tay trước của {{ p.name }}? Cookie và đăng nhập giữ nguyên." data-ok="Dùng lại">Dùng lại cái trước</button>{% endif %}
+            <button class="btn sm" type="button" hx-post="/profiles/{{ p.id }}/regen" hx-swap="none" hx-confirm="Tạo dấu vân tay mới cho {{ p.name }}? Cookie, đăng nhập và các mục bạn tự chọn bên dưới giữ nguyên." data-ok="Tạo mới">{{ icon('shuffle', 14) }}Tạo mới</button></div></div>
         {% endif %}
         <div class="ed-sec">Màn hình</div>
         <div class="row"><span class="lb">Độ phân giải</span><div class="ctl">{{ seg('screen', fp.SCREEN, s.screen) }}</div></div>
@@ -88,24 +111,57 @@
           <div style="display:flex;gap:8px;align-items:center"><select data-res aria-label="Cỡ có sẵn">{% for r in fp.SCREEN_PRESETS %}<option{% if r == s.screen_w ~ 'x' ~ s.screen_h %} selected{% endif %}>{{ r }}</option>{% endfor %}<option value="">Khác…</option></select>
           <input type="number" name="screen_w" value="{{ s.screen_w }}" style="width:96px" aria-label="Rộng"> × <input type="number" name="screen_h" value="{{ s.screen_h }}" style="width:96px" aria-label="Cao"></div>
         </div>
+        <div class="fgrid">
+          {{ pick('dpr', 'Tỉ lệ hiển thị', dpr_l, s.dpr) }}
+          {{ pick('touch', 'Cảm ứng', fp.TOUCH_CHOICES, s.touch) }}
+          <label class="fld" data-only="chromium"><span>Phiên bản hệ điều hành</span><select name="os_ver"><option value="">Theo mẫu máy</option>{% for o, vs in fp.OS_VER.items() %}{% for k, v in vs.items() %}<option value="{{ k }}" data-os="{{ o }}"{% if s.os_ver == k %} selected{% endif %}>{{ v }}</option>{% endfor %}{% endfor %}</select></label>
+        </div>
         <div class="ed-sec">Phần cứng</div>
+        <div class="row"><label for="f-gpu">Card đồ hoạ</label><div class="ctl" id="gpus">{% include "_gpus.html" %}</div></div>
         <div class="row"><span class="lb">CPU</span><div class="ctl">{{ seg('cpu', fp.HW, s.cpu) }}
           <select name="cpu_value" data-dep="cpu=custom"{% if s.cpu != 'custom' %} hidden{% endif %} aria-label="Số nhân">{% for c in fp.CPU_CHOICES %}<option value="{{ c }}"{% if s.cpu_value == c|string %} selected{% endif %}>{{ c }} nhân</option>{% endfor %}</select></div></div>
-        <div class="row"><span class="lb">RAM</span><div class="ctl">{{ seg('ram', fp.HW, s.ram) }}
+        <div class="row" data-only="chromium"><span class="lb">RAM</span><div class="ctl">{{ seg('ram', fp.HW, s.ram) }}
           <select name="ram_value" data-dep="ram=custom"{% if s.ram != 'custom' %} hidden{% endif %} aria-label="Dung lượng RAM">{% for c in fp.RAM_CHOICES %}<option value="{{ c }}"{% if s.ram_value == c|string %} selected{% endif %}>{{ c }} GB</option>{% endfor %}</select></div></div>
         <div class="row" data-only="chromium"><span class="lb">WebGPU</span><div class="ctl">{{ seg('webgpu', fp.WEBGPU, s.webgpu) }}</div></div>
+        <div class="ed-sec">Âm thanh và camera</div>
+        <div class="row"><span class="lb">Thiết bị</span><div class="ctl">{{ seg('media', fp.HW, s.media) }}</div></div>
+        <div class="sub-box" data-dep="media=custom"{% if s.media != 'custom' %} hidden{% endif %}><div class="fgrid">{{ num('mic_n', 'Micro', s.mic_n, 0, 5) }}{{ num('spk_n', 'Loa', s.spk_n, 0, 5) }}{{ num('cam_n', 'Camera', s.cam_n, 0, 5) }}</div></div>
+        <div class="fgrid">
+          {{ pick('audio_rate', 'Tần số âm thanh', fp.RATE_CHOICES, s.audio_rate) }}
+          <label class="fld" data-only="chromium"><span>Windows Hello, vân tay</span><select name="hello">{% for k, v in fp.HELLO.items() %}<option value="{{ k }}"{% if s.hello == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        </div>
+        <div class="ed-sec">Phông chữ</div>
+        <div class="row"><span class="lb">Danh sách phông</span><div class="ctl">{{ seg('fonts', fp.HW, s.fonts) }}</div></div>
+        <div class="sub-box" data-dep="fonts=custom"{% if s.fonts != 'custom' %} hidden{% endif %}><textarea name="font_list" rows="4" aria-label="Danh sách phông" placeholder="Arial, Calibri, Segoe UI, Times New Roman">{{ s.font_list }}</textarea>
+          <div><button class="btn sm" type="button" data-fonts>Điền phông Windows thường có</button></div></div>
+        <div data-only="chromium">
+        <div class="ed-sec">Pin và mạng</div>
+        <div class="row"><span class="lb">Pin</span><div class="ctl">{{ seg('battery', fp.HW, s.battery) }}</div></div>
+        <div class="sub-box" data-dep="battery=custom"{% if s.battery != 'custom' %} hidden{% endif %}><div class="fgrid">{{ num('bat_level', 'Mức pin', s.bat_level, 1, 100, '%') }}<label class="sw fld-sw"><input type="checkbox" name="bat_charging" value="1"{% if s.bat_charging %} checked{% endif %}><i></i>Đang sạc</label></div></div>
+        <div class="row"><span class="lb">Tốc độ mạng</span><div class="ctl">{{ seg('net', fp.HW, s.net) }}</div></div>
+        <div class="sub-box" data-dep="net=custom"{% if s.net != 'custom' %} hidden{% endif %}><div class="fgrid"><label class="fld"><span>Tải xuống (Mb/s)</span><select name="net_down">{% for x in fp.DOWN_CHOICES %}<option{% if s.net_down == x %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label><label class="fld"><span>Độ trễ (ms)</span><select name="net_rtt">{% for x in fp.RTT_CHOICES %}<option{% if s.net_rtt == x|string %} selected{% endif %}>{{ x }}</option>{% endfor %}</select></label></div></div>
+        </div>
         <div class="ed-sec">Nhiễu</div>
         <div class="row top"><span class="lb">Thêm nhiễu cho</span>
           <div class="ctl" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px">
             {% for k, v in fp.NOISE.items() %}<label class="sw" data-noise="{{ k }}"><input type="checkbox" name="noise" value="{{ k }}"{% if k in s.noise %} checked{% endif %}><i></i>{{ v }}</label>{% endfor %}
           </div></div>
+        <div class="row" data-only="chromium"><span class="lb">Kiểu nhiễu</span><div class="ctl"><input type="hidden" name="noise_seed" value="{{ s.noise_seed }}"><span class="small" data-seed>{{ 'Riêng của hồ sơ' if s.noise_seed == '0' else 'Số ' ~ s.noise_seed }}</span><button class="btn sm" type="button" data-reseed>{{ icon('shuffle', 14) }}Đổi nhiễu</button></div></div>
+      </section>
+
+      <section data-epanel="quyen"{% if tab != 'quyen' %} hidden{% endif %}>
+        {% for k, v in fp.PERMS.items() %}<div class="row"{% if k in ('perm_clip', 'perm_lan') %} data-only="chromium"{% endif %}><span class="lb">{{ v }}</span><div class="ctl">{{ seg(k, fp.PERM, s[k]) }}</div></div>
+        {% endfor %}
+        <div class="row"><span class="lb">Hình ảnh</span><div class="ctl">{{ seg('images', fp.ALLOW, s.images) }}</div></div>
+        <div class="ed-sec">Theo dõi</div>
+        <div class="row"><span class="lb">Do Not Track</span><div class="ctl">{{ seg('dnt', fp.TRI, s.dnt) }}</div></div>
+        <div class="row" data-only="firefox"><span class="lb">Global Privacy Control</span><div class="ctl">{{ seg('gpc', fp.TRI, s.gpc) }}</div></div>
       </section>
 
       <section data-epanel="nangcao"{% if tab != 'nangcao' %} hidden{% endif %}>
-        <div class="row" data-hide="chrome"><span class="lb">Do Not Track</span><div class="ctl">{{ seg('dnt', fp.TRI, s.dnt) }}</div></div>
         <div class="row" data-only="chromium chrome"><span class="lb">Tăng tốc phần cứng</span><div class="ctl">{{ seg('hw_accel', fp.TRI, s.hw_accel) }}</div></div>
-        <div class="row" data-hide="chrome"><span class="lb">Hình ảnh</span><div class="ctl">{{ seg('images', fp.ALLOW, s.images) }}</div></div>
         <div class="row"><span class="lb">Âm thanh</span><div class="ctl">{{ seg('sound', fp.ALLOW, s.sound) }}</div></div>
+        <div class="row" data-hide="chrome"><span class="lb">Hỏi lưu mật khẩu</span><div class="ctl">{{ seg('save_pw', fp.TRI, s.save_pw) }}</div></div>
         <div class="row" data-only="chromium"><span class="lb">QUIC</span><div class="ctl">{{ seg('quic', fp.QUIC, s.quic) }}</div></div>
         <div class="row" data-only="chromium"><span class="lb">Tắt Kyber / ML-KEM</span><div class="ctl"><label class="sw"><input type="checkbox" name="kyber_off" value="1"{% if s.kyber_off %} checked{% endif %}><i></i></label></div></div>
         <div class="ed-sec" data-hide="chrome">Tiện ích</div>
@@ -125,20 +181,19 @@
           <div class="ctl"><textarea id="f-ck" name="cookies" rows="10" class="mono" placeholder='[{"name":"c_user","value":"…","domain":".facebook.com","path":"/"}]&#10;hoặc định dạng Netscape cookies.txt'></textarea></div></div>
         <div class="row"><span class="lb"></span><div class="ctl">
           <label class="btn sm">{{ icon('upload', 14) }}Chọn file .json / .txt<input type="file" accept=".json,.txt" hidden data-ckfile></label>
-          {% if p %}<a class="btn sm" href="/profiles/{{ p.id }}/cookies.json" hx-boost="false"{% if not running or p.engine != 'chromium' %} aria-disabled="true" title="Mở hồ sơ no1tdBrowser trước rồi xuất"{% endif %}>{{ icon('download', 14) }}Xuất cookie</a>{% endif %}
+          {% if p %}<span id="ck-out">{% if running and p.engine == 'chromium' %}<a class="btn sm" href="/profiles/{{ p.id }}/cookies.json" hx-boost="false" data-dl>{{ icon('download', 14) }}Xuất cookie</a>{% else %}<button class="btn sm" type="button" disabled title="{{ 'Mở hồ sơ trước rồi xuất' if p.engine == 'chromium' else 'Chỉ xuất được từ hồ sơ no1tdChromium' }}">{{ icon('download', 14) }}Xuất cookie</button>{% endif %}</span>{% endif %}
         </div></div>
       </section>
     </div>
     <div class="ed-foot">
-      {% if p %}<button class="btn ghost danger" type="button" hx-post="/profiles/bulk" hx-vals='{"act":"trash","ids":"{{ p.id }}"}' hx-swap="none" hx-confirm="Xoá {{ p.name }}? Chuyển vào thùng rác, khôi phục được trong 30 ngày." data-ok="Xoá hồ sơ" hx-on::after-request="if(event.detail.successful) htmx.ajax('GET','/',{target:'body'})">{{ icon('trash', 16) }}Xoá</button>{% endif %}
       <span class="dirty" data-dirty hidden><span class="dot warn"></span>Chưa lưu</span>
       <span class="sp"></span>
-      <a class="btn" href="/">Huỷ</a>
-      {% if p %}<button class="btn" type="button" hx-post="/profiles/{{ p.id }}/{{ 'close' if running else 'open' }}" hx-swap="none">{{ 'Đóng' if running else 'Mở' }}</button>{% endif %}
+      <a class="btn" href="{{ '/profiles/' ~ p.id if p else ('/browser' if in_app else '/') }}">{{ 'Hoàn lại' if p else 'Huỷ' }}</a>
       <button class="btn pri" type="submit" data-save title="Ctrl S">{{ "Lưu thay đổi" if p else "Tạo hồ sơ" }}</button>
     </div>
   </div>
   <aside class="ed-sum">
+    {% if p %}<div class="pane" id="pinfo" data-live hx-get="/profiles/{{ p.id }}/pane?part=side" hx-trigger="live, n1b-pane from:body delay:250ms" hx-disinherit="hx-select hx-swap hx-target" hx-swap="innerHTML">{% include "_pinfo.html" %}</div>{% endif %}
     <h3>Tổng quan</h3>
     <div id="sum" hx-post="/partials/summary" hx-include="#pform" hx-trigger="change from:#pform delay:150ms" hx-swap="innerHTML">{% include "_summary.html" %}</div>
   </aside>
@@ -148,7 +203,7 @@
 <script>
 (function () {
   var f = document.getElementById("pform"); if (!f || f.__n1b) return; f.__n1b = true;
-  var CAPS = {{ caps|tojson }};
+  var CAPS = {{ caps|tojson }}, ENGS = {{ fp.ENGINES|tojson }}, CUR = {{ (p.engine if p else '')|tojson }}, NAME = {{ (p.name if p else '')|tojson }}, KEPT = {{ kept|tojson }};
   function val(n) { var e = f.querySelector("[name=" + n + "]:checked") || f.querySelector("[name=" + n + "]"); return e ? e.value : ""; }
   function deps() {
     f.querySelectorAll("[data-dep]").forEach(function (el) {
@@ -159,15 +214,59 @@
     var eng = val("engine") || "chromium", cap = CAPS[eng] || {};
     f.querySelectorAll("[data-only]").forEach(function (el) { el.hidden = el.dataset.only.split(" ").indexOf(eng) < 0; });
     f.querySelectorAll("[data-hide]").forEach(function (el) { el.hidden = el.dataset.hide === eng; });
+    var sv = f.querySelector("[data-save]"), cur = f.querySelector("[data-cur-eng]");
+    if (CUR) {
+      cur.hidden = eng !== CUR;
+      if (eng === CUR) { sv.removeAttribute("hx-confirm"); sv.removeAttribute("data-ok"); }
+      else { sv.setAttribute("hx-confirm", "Đổi " + NAME + " sang " + ENGS[eng] + "? " + (KEPT.indexOf(eng) >= 0 ? "Dấu vân tay và dữ liệu lần trước dùng " + ENGS[eng] + " sẽ trở lại. " : "Dấu vân tay sẽ thay đổi. ") +
+        "Cookie được chép sang. Lịch sử, mật khẩu đã lưu và dữ liệu khác ở lại với " + ENGS[CUR] + ". Trang web có thể bắt đăng nhập lại." +
+        (eng === "chrome" ? " Chrome gốc không dùng proxy: trang web thấy IP thật và thông tin thật của máy." : "")); sv.dataset.ok = "Đổi trình duyệt"; }
+    }
     if (eng === "chrome") f.querySelector("[data-dep='ext_mode=pick']").hidden = true;
     var on = f.querySelector("[data-etab].on"); if (on && on.hidden) f.querySelector("[data-etab=chung]").click();
+    f.querySelectorAll("[data-caps] input").forEach(function (r) {
+      var ok = (cap[r.closest("[data-caps]").dataset.caps] || []).indexOf(r.value) >= 0; r.disabled = !ok; r.closest("label").hidden = !ok;
+      if (!ok && r.checked) f.querySelector("[name=" + r.name + "][value=replace]").checked = true; });
     f.querySelectorAll("[data-noise]").forEach(function (el) {
       var ok = (cap.noise || []).indexOf(el.dataset.noise) >= 0; el.hidden = !ok; if (!ok) el.querySelector("input").checked = false; });
     f.querySelectorAll("#os-seg input").forEach(function (r) {
       var ok = r.dataset.engs.split(" ").indexOf(eng) >= 0; r.disabled = !ok;
       if (!ok && r.checked) { r.checked = false; f.querySelector("#os-seg input[value=windows]").checked = true; } });
+    osv();
   }
+  function osv() {     // phiên bản, card: theo hệ điều hành + nhân đang chọn
+    var os = val("os"), v = f.querySelector("[name=os_ver]");
+    v.querySelectorAll("option[data-os]").forEach(function (o) { o.hidden = o.disabled = o.dataset.os !== os; });
+    if (v.selectedOptions[0] && v.selectedOptions[0].disabled) v.value = "";
+    v.closest("label").hidden = val("engine") !== "chromium" || !v.querySelector("option[data-os]:not([disabled])");
+  }
+  function gpus() { htmx.ajax("GET", "/partials/gpus?engine=" + val("engine") + "&os=" + val("os"), { target: "#gpus", swap: "innerHTML" }); }
+  ["input", "change"].forEach(function (n) { f.querySelector(".ed-pre").addEventListener(n, function (e) { e.stopPropagation(); }); });     // tên mẫu không phải thay đổi của hồ sơ
+  // mẫu cài đặt: chỉ đổi đúng các ô có trong mẫu, tên / số lượng / proxy / ghi chú đang gõ giữ nguyên
+  function preset(b) {
+    var s = JSON.parse(b.dataset.preset);
+    Object.keys(s).forEach(function (k) {
+      var v = s[k], els = Array.from(f.elements).filter(function (x) { return x.name === k; }); if (!els.length || (k === "start_url" && !v)) return;
+      els.forEach(function (x) {
+        if (x.type === "radio") x.checked = x.value === String(v);
+        else if (x.type === "checkbox") x.checked = Array.isArray(v) ? v.indexOf(x.value) >= 0 : !!v;
+        else { x.value = v; if (x.tagName === "SELECT" && x.selectedIndex < 0) x.value = ""; }
+      });
+    });
+    var res = f.querySelector("[data-res]"); if (res && s.screen_w && s.screen_h) { res.value = s.screen_w + "x" + s.screen_h; if (res.selectedIndex < 0) res.value = ""; }
+    f.querySelector("[data-seed]").textContent = "Riêng của hồ sơ";
+    f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true })); window.n1bToast("Đã dùng mẫu " + b.textContent);
+  }
+  f.addEventListener("click", function (e) {
+    var pb = e.target.closest("[data-preset]"); if (pb) preset(pb);
+    if (e.target.closest("[data-reseed]")) {
+      var n = 1 + Math.floor(Math.random() * 2147483000), i = f.querySelector("[name=noise_seed]"); i.value = n;
+      f.querySelector("[data-seed]").textContent = "Số " + n; i.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (e.target.closest("[data-fonts]")) { var t = f.querySelector("[name=font_list]"); t.value = {{ win_fonts|tojson }}; t.dispatchEvent(new Event("change", { bubbles: true })); }
+  });
+  f.addEventListener("keydown", function (e) { if (e.key !== "Enter" || e.target.name !== "preset_name") return; e.preventDefault(); e.target.parentNode.querySelector("button").click(); });      // Enter ở ô tên mẫu = Lưu mẫu, không phải lưu hồ sơ
   f.addEventListener("change", function (e) {
+    if (e.target.name === "engine" || e.target.name === "os") { if (val("engine") !== "chrome") gpus(); }
     if (e.target.matches("[data-res]") && e.target.value) {
       var p = e.target.value.split("x"); f.querySelector("[name=screen_w]").value = p[0]; f.querySelector("[name=screen_h]").value = p[1]; }
     if (e.target.matches("[data-ckfile]") && e.target.files[0]) {
@@ -184,6 +283,11 @@
   var sum = document.getElementById("sum"), first = {};
   sum.querySelectorAll("dt").forEach(function (d) { first[d.textContent] = d.nextElementSibling.textContent; });
   sum.addEventListener("htmx:afterSwap", function () { sum.querySelectorAll("dt").forEach(function (d) { d.nextElementSibling.classList.toggle("chg", first[d.textContent] !== d.nextElementSibling.textContent); }); });
+  f.addEventListener("n1b-sum", function () {     // vừa Tạo mới / Dùng lại: đổi mẫu máy và Tổng quan, giữ các ô đang sửa
+    htmx.ajax("GET", location.pathname + "?tab=vantay", { target: "#fp-own", swap: "outerHTML", select: "#fp-own" }).then(function () {
+      var own = document.querySelector("#fp-own [data-gpu]"), o = f.querySelector("#f-gpu option"); if (own && o) o.textContent = "Theo mẫu máy · " + own.dataset.gpu; deps(); });
+    htmx.ajax("POST", "/partials/summary", { source: sum, target: sum, swap: "innerHTML" });
+  });
   deps();
 })();
 </script>

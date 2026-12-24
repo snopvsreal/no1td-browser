@@ -1,0 +1,22 @@
+{% from "_macros.html" import icon %}
+{% set u = '/profiles/' ~ p.id ~ '/look' %}{% set m = p.mark or '' %}
+<div class="look" data-look-pid="{{ p.id }}" hx-target="#dlg" hx-swap="innerHTML">
+  <div class="dlg-h">{{ pav(p, 32) }}<h2>{{ p.name }}</h2>
+    <button class="btn sm ghost icon x" type="button" data-close aria-label="Đóng" title="Đóng">{{ icon('x', 16) }}</button></div>
+  <div class="dlg-b">
+    <h3>Màu</h3>
+    <div class="swatches" role="group" aria-label="Màu">
+      <button type="button" class="none{% if not p.color %} on{% endif %}" hx-post="{{ u }}" hx-vals='{"color":""}' title="Không màu" aria-label="Không màu" aria-pressed="{{ 'false' if p.color else 'true' }}"></button>
+      {% for c, n in look.COLORS.items() %}<button type="button" style="--g:{{ c }}"{% if p.color == c %} class="on"{% endif %} hx-post="{{ u }}" hx-vals='{"color":"{{ c }}"}' title="{{ n }}" aria-label="{{ n }}" aria-pressed="{{ 'true' if p.color == c else 'false' }}"></button>{% endfor %}
+    </div>
+    <h3>Biểu tượng</h3>
+    <div class="lk-g" role="group" aria-label="Biểu tượng">
+      {% for k, v in look.ICONS.items() %}<button type="button"{% if m == 'i:' ~ k %} class="on"{% endif %} hx-post="{{ u }}" hx-vals='{"mark":"i:{{ k }}"}' title="{{ v[0] }}" aria-label="{{ v[0] }}" aria-pressed="{{ 'true' if m == 'i:' ~ k else 'false' }}">{{ look.svg(k)|safe }}</button>{% endfor %}
+    </div>
+    <div class="lk-r">
+      <label class="fld"><span>Chữ hoặc emoji</span><input type="text" value="{{ m[2:] if m.startswith('t:') else '' }}" maxlength="12" autocomplete="off" placeholder="FB" name="text" hx-post="{{ u }}" hx-trigger="change, keyup[key=='Enter']"></label>
+      <div class="fld"><span>Ảnh</span><label class="btn">{{ icon('upload', 16) }}{{ 'Đổi ảnh' if m.startswith('img:') else 'Chọn ảnh' }}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden data-look-file></label></div>
+    </div>
+  </div>
+  <div class="dlg-f"><button class="btn" type="button" hx-post="{{ u }}" hx-vals='{"reset":"1"}'{% if not p.color and not m %} disabled{% endif %}>Về mặc định</button><button class="btn pri" type="button" data-close>Xong</button></div>
+</div>

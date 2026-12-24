@@ -101,6 +101,9 @@ def install(form) -> None:
                         st["size"] = (r.right - r.left, r.bottom - r.top)
                 st["mode"] = m
                 return res
+            if msg == WM_SYSCOMMAND and wp & 0xFFF0 in (SC_MINIMIZE, SC_RESTORE):      # bấm nút taskbar, Win+mũi tên
+                from . import native_pane
+                native_pane.before_minimize()
             if msg == WM_FIXSIZE:
                 st["fix"] = False
                 if mode(h) == "normal" and st["size"]:

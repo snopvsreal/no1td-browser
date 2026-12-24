@@ -1,110 +1,51 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block top %}<a class="btn sm ghost icon" href="/flows" title="Quay lại" aria-label="Quay lại">{{ icon('back', 16) }}</a><h1>{{ f.name if f else 'Quy trình mới' }}</h1>{% endblock %}
+{% block top %}<a class="btn sm ghost icon" href="/flows" title="Danh sách quy trình" aria-label="Danh sách quy trình">{{ icon('back', 16) }}</a>
+<input type="text" id="fx-name" class="fx-name quiet" value="{{ fname }}" maxlength="80" aria-label="Tên quy trình" spellcheck="false">
+<div class="fx-tabs" role="tablist"><button type="button" role="tab" data-fx="tab" data-v="edit" aria-selected="true">Sơ đồ</button><button type="button" role="tab" data-fx="tab" data-v="runs" aria-selected="false">Lần chạy</button></div>
+<div class="fx-top">
+  <span class="dirty" data-dirty hidden><span class="dot warn"></span>Chưa lưu</span><span class="muted" id="fx-ok" role="status"></span>
+  <button class="btn sm" type="button" data-fx="runmany">{{ icon('profiles', 16) }}<span>Chạy nhiều hồ sơ</span></button>
+  <details class="menu"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác">{{ icon('vmore', 16) }}</summary><div class="pop">
+    <button type="button" data-fx="versions">Bản đã lưu trước đây</button>
+    <button type="button" data-fx="clone">Nhân bản quy trình</button>
+    <button type="button" data-fx="export">Xuất .json</button>
+    <button type="button" data-fx="folder">Mở thư mục kết quả</button>
+    <button type="button" data-fx="keys">Phím tắt</button><hr>
+    <button type="button" class="danger" data-fx="remove">Xoá quy trình</button></div></details>
+  <button class="btn sm pri" type="button" data-save data-fx="save" title="Ctrl S">Lưu</button>
+</div>{% endblock %}
 {% block main %}
-<div class="fe" id="fe" data-id="{{ f.id if f else '' }}">
-  <aside class="fe-pal">
-    <div class="ed-sec" style="padding:4px 8px 6px">Thêm bước</div>
-    {% for k, v in steps.items() %}<button class="fe-add" type="button" data-add="{{ k }}">{{ icon('plus', 14) }}{{ v[0] }}</button>{% endfor %}
-  </aside>
-  <section class="fe-list">
-    <div class="bar" style="padding:12px 16px;border-bottom:1px solid var(--line)">
-      <input type="text" id="fe-name" value="{{ f.name if f else '' }}" placeholder="Tên quy trình" style="flex:1;min-width:120px;max-width:420px" aria-label="Tên quy trình">
-      <button class="btn pri" type="button" data-save style="margin-left:auto" title="Ctrl S">Lưu quy trình</button>
+<link rel="stylesheet" href="/static/flow.css?v={{ css_v }}">
+<div class="fx" id="fx" data-guard="hand">
+  <aside class="fx-runs" id="fx-runs" hidden></aside>
+  <div class="fx-cv" id="fx-cv" tabindex="0" role="application" aria-label="Sơ đồ quy trình">
+    <div class="fx-w" id="fx-w"><svg class="fx-e" id="fx-e" aria-hidden="true"><defs>
+      <marker id="fx-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0l8 4-8 4z"/></marker></defs></svg></div>
+    <div class="fx-band" id="fx-band" hidden></div>
+    <div class="fx-tr"><button class="btn icon" type="button" data-fx="add" title="Thêm khối (Tab)" aria-label="Thêm khối">{{ icon('plus', 16) }}</button><button class="btn icon" type="button" data-fx="sticky" title="Thêm ghi chú (Shift S)" aria-label="Thêm ghi chú"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4h14v11l-5 5H5zM14 20v-5h5"/></svg></button></div>
+    <div class="fx-bl"><button class="btn icon" type="button" data-fx="fit" title="Vừa màn hình (1)" aria-label="Vừa màn hình"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button class="btn icon" type="button" data-fx="zout" title="Thu nhỏ (−)" aria-label="Thu nhỏ">{{ icon('win-min', 16) }}</button><button class="btn" type="button" data-fx="z100" id="fx-z" title="Về 100% (0)">100%</button><button class="btn icon" type="button" data-fx="zin" title="Phóng to (+)" aria-label="Phóng to">{{ icon('plus', 16) }}</button><button class="btn icon" type="button" data-fx="undo" title="Hoàn tác (Ctrl Z)" aria-label="Hoàn tác"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button class="btn icon" type="button" data-fx="redo" title="Làm lại (Ctrl Shift Z)" aria-label="Làm lại"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button><button class="btn icon" type="button" data-fx="tidy" title="Sắp xếp lại (Shift A)" aria-label="Sắp xếp lại"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9h5v6H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 12h3M12 6.500v11M12 6.500h3M12 17.500h3"/></svg></button></div>
+    <canvas class="fx-mm" id="fx-mm" width="180" height="112" aria-hidden="true"></canvas>
+    <div class="fx-run" id="fx-run">
+      <select id="fx-prof" aria-label="Hồ sơ dùng để chạy thử"></select><button class="btn" type="button" data-fx="rec" id="fx-rec">{{ icon('rec', 16) }}<span>Ghi thao tác</span></button><button class="btn pri" type="button" data-fx="test" id="fx-test" title="Ctrl Enter">{{ icon('play', 16) }}<span>Chạy thử</span></button>
     </div>
-    <ol id="fe-steps"></ol>
-    <div class="empty" id="fe-empty" hidden><span class="win">{{ icon('flow', 24) }}</span><h3>Thêm bước đầu tiên</h3></div>
-  </section>
-  <aside class="fe-prop">
-    <div id="fe-props"></div>
-    <div class="ed-sec">Chạy thử</div>
-    <form id="fe-run" hx-post="/flows/{{ f.id if f else '_' }}/run" hx-swap="none">
-      <input type="hidden" name="ids">
-      <div style="max-height:220px;overflow:auto;display:grid;gap:4px;margin:6px 0 10px">
-        {% for p in profs %}<label class="ck"><input type="checkbox" class="chk fe-p" value="{{ p.id }}">{{ p.name }}{% if p.running %} <span class="dot run"></span>{% endif %}</label>
-        {% else %}<span class="muted small">Chưa có hồ sơ no1tdBrowser</span>{% endfor %}
-      </div>
-      <div class="row" style="grid-template-columns:110px 1fr"><label for="flow_edit-parallel">Chạy song song</label><div class="ctl"><input id="flow_edit-parallel" type="number" name="parallel" value="1" min="1" max="10" style="width:80px"></div></div>
-      <label class="sw" style="margin:4px 0 10px"><input type="checkbox" name="close_after" value="1"><i></i>Đóng hồ sơ khi xong</label>
-      <button class="btn" style="width:100%" {% if not f %}disabled title="Lưu quy trình trước"{% endif %}>{{ icon('play', 16) }}Chạy</button>
-    </form>
+    <div class="fx-old"><button class="btn" type="button" data-fx="adopt">Đưa sơ đồ này về soạn</button><button class="btn" type="button" data-fx="halt" id="fx-halt" hidden>{{ icon('stop', 16) }}Dừng</button></div>
+    <div class="fx-msg" id="fx-msg" hidden></div>
+    <div class="fx-ctx" id="fx-ctx" role="menu" hidden></div>
+  </div>
+  <aside class="fx-pal" id="fx-pal" hidden aria-label="Chọn khối">
+    <div class="fx-pal-h"><div class="search">{{ icon('search', 16) }}<input type="text" id="fx-q" placeholder="Tìm khối" autocomplete="off" spellcheck="false" aria-label="Tìm khối"></div><button class="btn sm ghost icon" type="button" data-fx="palx" title="Đóng" aria-label="Đóng">{{ icon('x', 16) }}</button></div>
+    <div class="fx-pal-b" id="fx-pal-b"></div>
+  </aside>
+  <aside class="fx-pal fx-rec" id="fx-recp" hidden aria-label="Ghi thao tác">
+    <div class="fx-rec-h"><i class="recdot"></i><b id="fx-rec-t">Đang ghi</b><span class="muted" id="fx-rec-n"></span></div>
+    <ol id="fx-rec-l"></ol>
+    <p class="err-t" id="fx-rec-w" hidden></p>
+    <div class="fx-rec-f"><button class="btn" type="button" data-fx="recdrop">Bỏ</button><button class="btn pri" type="button" data-fx="recdone" id="fx-rec-ok">Dừng, đưa vào sơ đồ</button></div>
   </aside>
 </div>
-<style>
-.fe { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr) 340px; }
-@media (max-width: 1100px) { .fe { grid-template-columns: 184px minmax(0, 1fr) 256px; } }
-@media (max-width: 760px) { .fe { grid-template-columns: minmax(0, 1fr); overflow: auto; display: block; } .fe-pal { grid-template-columns: 1fr 1fr; border-right: 0; } .fe-pal .ed-sec { grid-column: 1 / -1; } .fe-list { min-height: 320px; border-block: 1px solid var(--line); } .fe-prop { border-left: 0; } }
-.fe-pal { border-right: 1px solid var(--line); padding: 12px; overflow: auto; display: grid; align-content: start; gap: 2px; background: var(--sunken); }
-.fe { min-width: 0; }
-.fe-add { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; background: none; color: var(--t1); font: 13px var(--font); cursor: pointer; text-align: left; }
-.fe-add:hover { background: var(--hover); }
-.fe-list { display: flex; flex-direction: column; min-height: 0; }
-#fe-steps { list-style: none; margin: 0; padding: 12px 16px; overflow: auto; flex: 1; counter-reset: st; }
-#fe-steps li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); margin-bottom: 8px; background: var(--surface); cursor: pointer; counter-increment: st; }
-#fe-steps li::before { content: counter(st); width: 24px; color: var(--t3); font-size: 12px; text-align: right; flex: none; }
-#fe-steps li.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
-#fe-steps li .nm { font-weight: 500; }
-#fe-steps li .ds { color: var(--t3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-#fe-steps li .gr { cursor: grab; color: var(--t3); }
-#fe-steps li.drag { opacity: .4; }
-.fe-prop { border-left: 1px solid var(--line); padding: 12px 16px; overflow: auto; }
-#fe-props label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--t2); }
-#fe-props input, #fe-props textarea { width: 100%; }
-</style>
+<dialog class="fx-nd" id="fx-nd" aria-label="Cài đặt khối"></dialog>
+<dialog class="dlg sm" id="fx-dlg"></dialog>
+<script type="application/json" id="fx-data">{{ blob|safe }}</script>
 {% endblock %}
-{% block scripts %}
-<script>
-(function () {
-  var root = document.getElementById("fe"); if (!root || root.__n1b) return; root.__n1b = true;
-  var DEF = {{ steps|tojson }}, G = {grip: {{ icon("grip", 16)|string|tojson }}, up: {{ icon("up", 14)|string|tojson }}, down: {{ icon("down", 14)|string|tojson }}, x: {{ icon("x", 14)|string|tojson }}};
-  var steps = {{ (f.steps_l if f else [])|tojson }}, sel = -1, fid = root.dataset.id;
-  var ol = document.getElementById("fe-steps"), props = document.getElementById("fe-props");
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function desc(s) { return DEF[s.t][1].map(function (f) { return s[f[0]]; }).filter(Boolean).join(", "); }
-  function draw() {
-    ol.innerHTML = steps.map(function (s, i) {
-      return '<li draggable="true" data-i="' + i + '"' + (i === sel ? ' class="on"' : "") + '><span class="gr">' + G.grip + '</span><span class="nm">' + esc(DEF[s.t][0]) + '</span><span class="ds">' + esc(desc(s)) +
-        '</span><button class="btn sm ghost icon" type="button" data-up title="Lên" aria-label="Lên">' + G.up + '</button><button class="btn sm ghost icon" type="button" data-dn title="Xuống" aria-label="Xuống">' + G.down + '</button><button class="btn sm ghost icon danger" type="button" data-del title="Xoá bước" aria-label="Xoá bước">' + G.x + '</button></li>';
-    }).join("");
-    document.getElementById("fe-empty").hidden = steps.length > 0; ol.hidden = !steps.length;
-    if (sel < 0 || !steps[sel]) { props.innerHTML = ''; return; }
-    var s = steps[sel];
-    props.innerHTML = '<div class="ed-sec" style="margin-top:0;padding-top:4px">Bước ' + (sel + 1) + ': ' + esc(DEF[s.t][0]) + '</div>' +
-      DEF[s.t][1].map(function (f) { var big = f[0] === "code" || f[0] === "text";
-        return '<label>' + esc(f[1]) + (big ? '<textarea rows="4" data-k="' + f[0] + '" placeholder="' + esc(f[2]) + '">' + esc(s[f[0]] || "") + '</textarea>'
-          : '<input type="text" data-k="' + f[0] + '" value="' + esc(s[f[0]] || "") + '" placeholder="' + esc(f[2]) + '">') + '</label>'; }).join("") ||
-      '<div class="muted small">Bước này không cần cài đặt</div>';
-  }
-  root.addEventListener("click", function (e) {
-    var a = e.target.closest("[data-add]");
-    if (a) { var s = { t: a.dataset.add }; DEF[s.t][1].forEach(function (f) { s[f[0]] = /^\d+$/.test(f[2]) ? f[2] : ""; });
-      steps.splice(sel >= 0 ? sel + 1 : steps.length, 0, s); sel = sel >= 0 ? sel + 1 : steps.length - 1; draw(); return; }
-    var li = e.target.closest("#fe-steps li"); if (!li) return;
-    var i = +li.dataset.i;
-    if (e.target.closest("[data-del]")) { steps.splice(i, 1); sel = Math.min(sel, steps.length - 1); }
-    else if (e.target.closest("[data-up]") && i > 0) { steps.splice(i - 1, 0, steps.splice(i, 1)[0]); sel = i - 1; }
-    else if (e.target.closest("[data-dn]") && i < steps.length - 1) { steps.splice(i + 1, 0, steps.splice(i, 1)[0]); sel = i + 1; }
-    else sel = i;
-    draw();
-  });
-  props.addEventListener("input", function (e) { var k = e.target.dataset.k; if (k && steps[sel]) { steps[sel][k] = e.target.value;
-    var d = ol.querySelector('li[data-i="' + sel + '"] .ds'); if (d) d.textContent = desc(steps[sel]); } });
-  var dragI = -1;
-  ol.addEventListener("dragstart", function (e) { var li = e.target.closest("li"); dragI = +li.dataset.i; li.classList.add("drag"); });
-  ol.addEventListener("dragover", function (e) { e.preventDefault(); });
-  ol.addEventListener("drop", function (e) { e.preventDefault(); var li = e.target.closest("li"); if (!li || dragI < 0) return;
-    var to = +li.dataset.i; steps.splice(to, 0, steps.splice(dragI, 1)[0]); sel = to; dragI = -1; draw(); });
-  root.querySelector("[data-save]").onclick = function () {
-    htmx.ajax("POST", "/flows/save", { values: { id: fid, name: document.getElementById("fe-name").value, steps: JSON.stringify(steps) }, swap: "none" });
-  };
-  document.body.addEventListener("n1b-flow", function (e) {
-    var id = e.detail.value || e.detail; if (!fid && id) { fid = id; root.dataset.id = id; history.replaceState(null, "", "/flows/" + id);
-      var f = document.getElementById("fe-run"); f.setAttribute("hx-post", "/flows/" + id + "/run"); htmx.process(f); f.querySelector("button").disabled = false; }
-  });
-  document.getElementById("fe-run").addEventListener("htmx:configRequest", function (e) {
-    e.detail.parameters.ids = Array.from(document.querySelectorAll(".fe-p:checked")).map(function (b) { return b.value; }).join(",");
-  });
-  draw();
-})();
-</script>
-{% endblock %}
+{% block scripts %}<script src="/static/flow.js?v={{ css_v }}"></script>{% endblock %}

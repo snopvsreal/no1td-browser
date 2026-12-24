@@ -1,4 +1,4 @@
-"""Nhân no1tdBrowser (Chromium, SDK shardx). Hồ sơ = thư mục PROFILES/<id>/ với profile.json (dấu vân tay gốc lấy
+"""Nhân no1tdChromium (Chromium, SDK shardx). Hồ sơ = thư mục PROFILES/<id>/ với profile.json (dấu vân tay gốc lấy
 từ thư viện 220 mẫu máy thật). Cài đặt của app (fp.py) áp lên BẢN SAO cấu hình lúc mở — profile.json giữ nguyên mẫu,
 đổi cài đặt không làm dấu vân tay trôi."""
 from __future__ import annotations
@@ -12,13 +12,13 @@ import time
 from pathlib import Path
 
 from .. import paths
-from ..fp import merged
+from ..fp import OS_VER, merged, urls, words
 from . import EngineError, Session
 
 NAME = "chromium"
-LABEL = "no1tdBrowser"
+LABEL = "no1tdChromium"
 OS_MAP = {"windows": "Windows", "macos": "macOS", "linux": "Linux", "android": "Android"}
-CAPS = {"webrtc": ("off", "replace", "real"), "noise": ("canvas", "webgl", "audio", "client_rects", "fonts", "sensors"),
+CAPS = {"webrtc": ("off", "replace", "tcp"), "noise": ("canvas", "webgl", "audio", "client_rects", "fonts", "sensors"),
         "android": True, "webgl_pick": False}
 MIRROR_REPO = "snopvsreal/no1tdBrowser-engine"
 TAG_PREFIXES = ("no1tdbrowser-", "shardx-")
@@ -154,8 +154,18 @@ def installed() -> bool:
 
 
 def install() -> None:
+    from . import brand
     with _quiet():
         sdk().runtime.install()
+    brand._tried = False
+    named()
+
+
+def named() -> None:
+    """Tên + trang chủ của app cho nhân đã cài (chép lại chrome.dll 1 lần, vài giây)."""
+    from . import brand
+    for f in paths.ENGINE_DIR.glob("ShardX-*/chrome.exe"):
+        brand.apply(f.parent)
 
 
 def version() -> str:
@@ -170,7 +180,8 @@ def templates(os_key: str) -> list[str]:
     plat = OS_MAP.get(os_key, "Windows")
     s = sdk()
     with _quiet():
-        return sorted(s.list_profiles(platform=plat))
+        have = s.library.filter(platform=plat) if installed() else []       # đọc thư viện trên máy; list_profiles hỏi mạng, có nhân mới thì tải luôn
+        return sorted(have or s.list_profiles(platform=plat))
 
 
 _tpl_info: dict[str, dict] = {}
@@ -199,6 +210,21 @@ def gpu_name(r: str) -> str:
     s = parts[1] if len(parts) > 1 else parts[0]
     s = re.sub(r"\s*(\(0x[0-9a-fA-F]+\)|Direct3D.*|OpenGL.*|vs_\d.*)", "", s)
     return s.replace("(R)", "").replace("(TM)", "").split("/PCIe")[0].replace("ANGLE Metal Renderer: ", "").replace("  ", " ").strip()
+
+
+def gpus(os_key: str) -> list[tuple[str, str]]:
+    """Card đồ hoạ chọn được: (mẫu máy có card đó, tên card). Lấy nguyên khối WebGL + WebGPU của mẫu nên các tham số khớp nhau."""
+    seen: dict[str, str] = {}
+    for t in templates(os_key):
+        seen.setdefault(template_info(t)["gpu"], t)
+    return sorted(((t, g) for g, t in seen.items() if g), key=lambda x: x[1].lower())
+
+
+def _template(name: str) -> dict:
+    try:
+        return json.loads((paths.ENGINE_DIR / "fingerprints" / f"{Path(name).name}.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def create(os_key: str, template: str = "") -> str:
@@ -288,8 +314,9 @@ def _apply(cfg: dict, s: dict, pid: str) -> None:
     if s["lang"] == "custom" and s["lang_value"]:
         lang = s["lang_value"]
         base = lang.split("-")[0]
-        nav.update(language=lang, accept_language=f"{lang},{base};q=0.9,en-US;q=0.8,en;q=0.7",
-                   languages=[lang, base, "en-US", "en"])
+        ls = list(dict.fromkeys([lang, base, *(words(s["langs_extra"]) or ["en-US", "en"])]))[:10]
+        nav.update(language=lang, accept_language=",".join(x if not i else f"{x};q={max(0.1, 1 - i / 10):.1f}" for i, x in enumerate(ls)),
+                   languages=ls)
         cfg["icu_locale"] = lang
     else:
         nav["language"] = "auto"
@@ -313,9 +340,40 @@ def _apply(cfg: dict, s: dict, pid: str) -> None:
         nav["hardware_concurrency"] = int(s["cpu_value"])
     if s["ram"] == "custom":
         nav["device_memory"] = min(8, int(s["ram_value"]))      # web chỉ thấy tối đa 8 GB
+    sc, ch = cfg.setdefault("screen", {}), cfg.setdefault("client_hints", {})
+    if s["dpr"]:
+        sc["device_pixel_ratio"] = float(s["dpr"])
+    if s["touch"]:
+        nav["max_touch_points"] = int(s["touch"])
+    if s["os_ver"] in OS_VER.get({v: k for k, v in OS_MAP.items()}.get(nav.get("platform"), ""), {}):
+        ch["platform_version"] = nav["platform_version"] = s["os_ver"]
+    if s["webgl_pick"]:
+        t = _template(s["webgl_pick"])
+        if t.get("webgl") and (t.get("navigator") or {}).get("platform") == nav.get("platform"):    # card của hệ điều hành khác: bỏ qua
+            cfg["webgl"] = t["webgl"]
+            cfg["webgpu"] = t.get("webgpu")
+            if not cfg["webgpu"]:
+                cfg.pop("webgpu")
+    if s["audio_rate"]:
+        cfg.setdefault("audio", {"channel_count": 2})["sample_rate"] = int(s["audio_rate"])
+    if s["hello"]:
+        cfg["webauthn"] = {"uvpa": s["hello"] == "on"}
+    if s["media"] == "custom":
+        cfg["media_devices"] = {"audio_input_count": int(s["mic_n"]), "audio_output_count": int(s["spk_n"]), "video_input_count": int(s["cam_n"])}
+    if s["fonts"] == "custom" and words(s["font_list"]):
+        f = words(s["font_list"])
+        cfg["fonts"], cfg["fonts_local"] = [[x.lower()] for x in f], [[x] for x in f]
+    if s["battery"] == "custom":
+        cfg["battery"] = {"charging": s["bat_charging"], "level": int(s["bat_level"]) / 100, "charging_time": "Infinity",
+                          "discharging_time": "Infinity" if s["bat_charging"] else int(s["bat_level"]) * 180}
+    if s["net"] == "custom":
+        cfg["connection"] = {**(cfg.get("connection") or {}), "rtt_msec": int(s["net_rtt"]), "downlink_mbps": float(s["net_down"])}
     prof = Profile(cfg, id=pid)
     prof.set_noise(*[n for n in s["noise"] if n in CAPS["noise"]])
     cfg["noise"] = prof.config["noise"]
+    if int(s["noise_seed"]):                # "Đổi nhiễu": hạt riêng, giữ nguyên qua các lần mở; 0 = SDK tự tính theo hồ sơ
+        for i, k in enumerate(CAPS["noise"]):
+            cfg["noise"].setdefault(k, {})["seed"] = (int(s["noise_seed"]) + i * 7919) % (2 ** 31)
 
 
 def _host_tz() -> str:
@@ -334,14 +392,24 @@ def _prefs(pid: str, s: dict) -> None:
     cs = prefs.setdefault("profile", {}).setdefault("default_content_setting_values", {})
     cs["geolocation"] = 2 if s["geo"] == "block" else (1 if s["geo_prompt"] == "allow" else 3)
     cs["images"] = 2 if s["images"] == "block" else 1
+    for k, names in _PERMS.items():
+        for n in names:
+            if s[k] == "ask":
+                cs.pop(n, None)
+            else:
+                cs[n] = 1 if s[k] == "allow" else 2
+    if s["save_pw"] != "default":
+        prefs["credentials_enable_service"] = prefs["profile"]["password_manager_enabled"] = s["save_pw"] == "on"
     if s["dnt"] != "default":
         prefs["enable_do_not_track"] = s["dnt"] == "on"
-    prefs.setdefault("session", {})["restore_on_startup"] = 5
+    prefs.setdefault("session", {})["restore_on_startup"] = 1 if s["open_mode"] == "last" else 5
     prefs.setdefault("profile", {})["exit_type"] = "Normal"
     pf.parent.mkdir(parents=True, exist_ok=True)
     pf.write_text(json.dumps(prefs, ensure_ascii=False), "utf-8")
 
 
+_PERMS = {"perm_notif": ("notifications",), "perm_cam": ("media_stream_camera",), "perm_mic": ("media_stream_mic",), "perm_popup": ("popups",),
+          "perm_clip": ("clipboard",), "perm_lan": ("local_network_access", "local_network", "loopback_network")}
 _BLOCKED = ("--user-data-dir", "--fingerprint-profile", "--remote-debugging", "--remote-allow-origins",
             "--proxy-server", "--load-extension", "--disable-extensions-except", "--headless", "--shardx-")
 
@@ -395,19 +463,23 @@ def running(pid: str) -> bool:
     return _running(pid)
 
 
-def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless: bool = False) -> Session:
+def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless: bool = False, app: bool = False) -> Session:
     from shardx.profile import Profile
+    named()
     s = merged(s)
     cfg = _cfg(pid)
     _apply(cfg, s, pid)
     _prefs(pid, s)
-    for f in ("Current Session", "Current Tabs", "Last Session", "Last Tabs"):
-        (paths.PROFILES / pid / "Default" / f).unlink(missing_ok=True)
-    for f in (paths.PROFILES / pid / "Default" / "Sessions").glob("*_*"):      # bản Chromium mới để phiên tab ở đây
-        if f.name.startswith(("Session_", "Tabs_")):
-            f.unlink(missing_ok=True)
+    try:
+        for f in () if s["open_mode"] == "last" else ("Current Session", "Current Tabs", "Last Session", "Last Tabs"):
+            (paths.PROFILES / pid / "Default" / f).unlink(missing_ok=True)
+        for f in (paths.PROFILES / pid / "Default" / "Sessions").glob("*_*"):  # bản Chromium mới để phiên tab ở đây
+            if s["open_mode"] != "last" and f.name.startswith(("Session_", "Tabs_")):
+                f.unlink(missing_ok=True)
+    except PermissionError:                 # app tắt ngang lần trước, cửa sổ trình duyệt còn sống
+        raise EngineError("Cửa sổ của hồ sơ này còn mở từ lần trước. Đóng cửa sổ đó rồi mở lại") from None
     kw: dict = {"cdp": True, "headless": headless, "hide_profile_name": True,
-                "webrtc": {"off": "block", "replace": "auto", "real": "auto"}[s["webrtc"]]}
+                "webrtc": {"off": "block", "tcp": "tcp_only"}.get(s["webrtc"], "auto")}
     if proxy:
         kw["proxy"] = proxy
     if s["screen"] == "host":
@@ -430,8 +502,11 @@ def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless
         args.append("--disable-features=" + ",".join(feats_off))
     if extensions:
         args.append("--load-extension=" + ",".join(extensions))
-    if s["start_url"]:
-        args.append(s["start_url"])
+    if app:                                 # mở trong app: ngoài màn hình tới khi ghim xong, trang bắt đầu do appview.py mở sau đó
+        from ..native_pane import OFFSCREEN
+        args += [f"--window-position={OFFSCREEN},{OFFSCREEN}", "--window-size=1280,800", "--disable-backgrounding-occluded-windows"]
+    elif s["open_mode"] != "last":
+        args += urls(s)
     if args:
         kw["extra_args"] = args
     try:

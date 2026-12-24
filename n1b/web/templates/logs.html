@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
+{% block top %}<h1>{{ title }}</h1>
+  <form class="bar" hx-get="/logs" hx-target="#ltable" hx-select="#ltable" hx-swap="outerHTML" hx-push-url="true" hx-trigger="input changed delay:250ms from:find input[type=search], submit"><input type="hidden" name="level" value="{{ level }}"><label class="search">{{ icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Hồ sơ, nội dung" data-search aria-label="Tìm trong nhật ký"></label></form>
+{% endblock %}
 {% block main %}
 <div class="page">
   <div class="tabs">
     {% for k, v in [('', 'Tất cả'), ('warn', 'Lỗi và cảnh báo'), ('error', 'Chỉ lỗi')] %}<a class="tab{% if level == k %} on{% endif %}" href="/logs?level={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ v }}</a>{% endfor %}
-    <span class="sp"></span>
-    <form hx-get="/logs" hx-target="#ltable" hx-select="#ltable" hx-swap="outerHTML" hx-push-url="true" hx-trigger="input changed delay:250ms from:find input[type=search], submit"><input type="hidden" name="level" value="{{ level }}"><label class="search" style="width:280px">{{ icon('search', 16) }}<input type="search" name="q" value="{{ q }}" placeholder="Hồ sơ, nội dung" data-search aria-label="Tìm trong nhật ký"></label></form>
   </div>
   <div id="ltable" class="list" data-live hx-get="/logs?level={{ level }}&q={{ q|urlencode }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#ltable" hx-swap="outerHTML">
   {% if rows %}<div class="tbl-wrap">

@@ -191,9 +191,11 @@ def seed():
                                    ("Cookie-Editor", "1.13.0", "file")]):
         db.ex("INSERT INTO extensions(id,name,version,source,enabled,created) VALUES(?,?,?,?,?,?)",
               (chr(97 + i) * 32, n, v, s, 1 if i < 2 else 0, NOW))
-    st = list(rpa.STEPS)
-    f1 = rpa.save(None, "Mở trang và chụp ảnh", [{"t": k} for k in st[:5]], "")
-    rpa.save(None, "Kiểm tra đăng nhập", [{"t": k} for k in st[2:9]], "")
+    from n1b.flow import graph as fg
+    tp = fg.templates()
+    f1 = rpa.save(None, *tp["chup"])
+    rpa.save(None, *tp["danh-sach"])
+    rpa.save(None, *tp["tu-khoa"])
     rpa.save_task(None, "Chụp trang buổi sáng", f1, ids[:3], "daily", NOW + 3600 * 5, 0, 2, True)
     for i in reversed(range(6)):
         db.ex("INSERT INTO runs(task_id,flow_id,profile_id,started,ended,status,msg) VALUES('',?,?,?,?,?,?)",

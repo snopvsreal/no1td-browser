@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .. import db, paths
-from ..fp import merged
+from ..fp import merged, urls
 from . import EngineError, Session
 from .chromium import _running, parse_args
 
@@ -160,8 +160,7 @@ def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless
     if s["hw_accel"] == "off":
         argv.append("--disable-gpu")
     argv += them
-    if s["start_url"]:
-        argv.append(s["start_url"])
+    argv += urls(s)
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as e:

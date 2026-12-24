@@ -13,21 +13,24 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, Request, UploadFile
+from markupsafe import Markup
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 
-from .. import __version__, db, engines, extensions, fp, live, paths, profiles, proxies
+from .. import look, __version__, appview, db, engines, extensions, fp, live, paths, profiles, proxies
 from .. import proxy_rotate as pr
 from ..cookies import CookieError
 from ..engines import EngineError
 from ..profiles import ProfileError
-from . import ui_routes
+from . import px_routes, ui_routes
 
 HERE = Path(__file__).parent
 PORT = int(os.environ.get("N1B_PORT") or 51325)
 tpl = Jinja2Templates(directory=str(HERE / "templates"))
-CSS_V = str(int(max((HERE / "static" / f).stat().st_mtime for f in ("app.css", "app.js"))))
+CSS_V = str(int(max((HERE / "static" / f).stat().st_mtime for f in ("app.css", "app.js", "flow.css", "flow.js", "appview.css", "appview.js"))))
 PAGE = 100                  # hồ sơ / trang
 
 
@@ -51,7 +54,7 @@ def fmt_time(ts, f: str = "%d/%m/%Y %H:%M") -> str:
 
 
 tpl.env.globals.update(fmt_ago=fmt_ago, fmt_time=fmt_time, host_port=proxies.host_port, mask=proxies.mask,
-                       engines=fp.ENGINES, oses=fp.OS_CHOICES, gcolor=ui_routes.group_color, gcolors=ui_routes.GROUP_COLORS)
+                       engines=fp.ENGINES, oses=fp.OS_CHOICES, gcolor=ui_routes.group_color, gcolors=ui_routes.GROUP_COLORS, look=look, pav=lambda p, s=22: Markup(look.html(p, s)))
 tpl.env.filters["groupby_day"] = lambda rows: [(d, list(g)) for d, g in groupby(rows, key=lambda r: fmt_time(r["at"], "%d/%m/%Y"))]
 
 
@@ -60,24 +63,35 @@ class ApiError(Exception):
         self.msg, self.code, self.status = msg, code, status
 
 
+SET_TABS = [("chung", "Giao diện", "sun"), ("engine", "Trình duyệt", "eng-chromium"), ("backup", "Sao lưu", "download"), ("api", "API và MCP", "api"),
+            ("keys", "Phím tắt", "kbd"), ("about", "Thông tin", "info")]
+
+
 def _ctx(request: Request, active: str, **kw) -> dict:
     c = profiles.counts()
-    nav_main = [("profiles", "profiles", "Hồ sơ", "/", c["all"]), ("groups", "groups", "Nhóm", "/groups", 0),
-                ("proxies", "proxy", "Proxy", "/proxies", db.one("SELECT COUNT(*) n FROM proxies")["n"]),
-                ("finger", "finger", "Dấu vân tay", "/fingerprints", 0),
-                ("ext", "ext", "Tiện ích", "/extensions", 0),
-                ("trash", "trash", "Thùng rác", "/trash", c["trash"])]
-    nav_auto = [("sync", "mirror", "Đồng bộ thao tác", "/sync", c["running"] or 0),
-                ("flows", "flow", "Quy trình", "/flows", 0), ("tasks", "task", "Nhiệm vụ", "/tasks", 0)]
-    nav_sys = [("logs", "log", "Nhật ký", "/logs", 0), ("settings", "gear", "Cài đặt", "/settings", 0)]
+    n = lambda t: db.one(f"SELECT COUNT(*) n FROM {t}")["n"]
+    nav = [("profiles", "profiles", "Hồ sơ", "/", c["all"], [("groups", "groups", "Nhóm", "/groups", 0), ("finger", "finger", "Mẫu máy", "/fingerprints", 0),
+                                                              ("trash", "trash", "Thùng rác", "/trash", c["trash"])]),
+           ("proxies", "proxy", "Proxy", "/proxies", n("proxies"), []),
+           ("accounts", "key", "Tài khoản", "/accounts", n("accounts"), []),
+           ("ext", "ext", "Tiện ích", "/extensions", 0, []),
+           ("auto", "flow", "Tự động", "/flows", 0, [("flows", "flow", "Quy trình", "/flows", 0), ("tasks", "task", "Nhiệm vụ", "/tasks", 0),
+                                                     ("sync", "mirror", "Đồng bộ thao tác", "/sync", c["running"] or 0)]),
+           ("settings", "gear", "Cài đặt", "/settings", 0, [(f"set-{k}", ic, v, f"/settings?tab={k}", 0) for k, v, ic in SET_TABS[:-1]]
+            + [("logs", "log", "Nhật ký", "/logs", 0), ("set-about", "info", "Thông tin", "/settings?tab=about", 0)])]
+    if kw.get("main_b") and appview.available():      # trang của 1 hồ sơ: dòng của nó ở danh sách sáng lên, không phải mục Hồ sơ
+        active = ""
+    if active == "settings":
+        active = "set-" + str(kw.get("tab") or "chung")
     api = db.get("api", {"enabled": True})
-    return {"request": request, "active": active, "nav_main": nav_main, "nav_auto": nav_auto, "nav_sys": nav_sys,
+    return {"request": request, "active": active, "nav": nav,
             "rev": db.rev(), "version": __version__, "css_v": CSS_V, "api_on": api.get("enabled", True),
-            "api_url": f"127.0.0.1:{PORT}", "dock": ui_routes.running_rows(), "px_bad": ui_routes.bad_proxies(), "previews": live.previews_on(), **kw}
+            "api_url": f"127.0.0.1:{PORT}", "dock": ui_routes.running_rows(), "px_bad": ui_routes.bad_proxies(), "previews": live.previews_on(),
+            "in_app": appview.available(), "open_in": db.get("open_in", "app"), **kw}
 
 
-def render(request: Request, name: str, active: str, **kw):
-    return tpl.TemplateResponse(request, name, _ctx(request, active, **kw))
+def render(request: Request, name: str, active: str, code: int = 200, **kw):
+    return tpl.TemplateResponse(request, name, _ctx(request, active, **kw), status_code=code)
 
 
 def note(msg: str, status: int = 200, err: bool = False, extra: dict | None = None) -> Response:
@@ -88,6 +102,17 @@ def note(msg: str, status: int = 200, err: bool = False, extra: dict | None = No
 
 def fail(msg: str, status: int = 400) -> PlainTextResponse:
     return PlainTextResponse(msg, status)
+
+
+def go(path: str = "", msg: str = "", extra: dict | None = None) -> Response:
+    """Sang trang khác, hoặc vẽ lại trang đang xem (path trống). Không nạp lại cả app: các trình duyệt đang mở không bị dựng lại."""
+    return note(msg, extra={"n1b-go": path, **(extra or {})})
+
+
+def _window_nav(request: Request) -> bool:
+    """Cửa sổ app đi thẳng tới địa chỉ này (không phải htmx, API): trả chữ trần là mất cả cột trái lẫn nút đóng cửa sổ."""
+    return (request.method == "GET" and request.headers.get("sec-fetch-mode") == "navigate" and "hx-request" not in request.headers
+            and not request.url.path.startswith(("/api/", "/static/")))
 
 
 def _ids(v: str) -> list[str]:
@@ -104,6 +129,9 @@ def _bg(fn, *a) -> None:
 
 
 def create_app() -> FastAPI:
+    from .. import backup, engine_switch
+    engine_switch.recover_all()
+    backup.recover()
     app = FastAPI(title="no1tdBrowser", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
@@ -122,9 +150,32 @@ def create_app() -> FastAPI:
                 return JSONResponse({"ok": False, "code": "API_DISABLED", "error": "API đang tắt"}, 403)
             key = api.get("key") or ""
             given = request.headers.get("x-api-key") or request.query_params.get("key") or ""
+            origin = request.headers.get("origin") or ""
+            if not key and request.method != "GET" and origin and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
+                return JSONResponse({"ok": False, "code": "FORBIDDEN", "error": "Trang web lạ gọi API: đặt API key trong Cài đặt để cho phép"}, 403)
             if key and not hmac.compare_digest(given.encode(), key.encode()):
                 return JSONResponse({"ok": False, "code": "UNAUTHORIZED", "error": "Sai API key"}, 401)
-        return await call_next(request)
+        res = await call_next(request)
+        kind = res.headers.get("content-type") or ""
+        if res.status_code >= 400 and _window_nav(request) and not kind.startswith("text/html"):
+            body = b"".join([c async for c in res.body_iterator]).decode("utf-8", "replace")
+            return render(request, "error.html", "", res.status_code, title="Không mở được", msg=body if kind.startswith("text/plain") else "Địa chỉ này không đúng")
+        return res
+
+    @app.exception_handler(HTTPException)
+    async def http_err(request: Request, e: HTTPException):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": e.detail}, e.status_code)
+        return fail("Không có trang này" if e.status_code == 404 else f"Lỗi {e.status_code}", e.status_code)
+
+    @app.exception_handler(Exception)
+    async def boom(request: Request, e: Exception):
+        try:
+            if _window_nav(request):
+                return render(request, "error.html", "", 500, title="Không mở được", msg="App gặp lỗi khi mở trang này")
+        except Exception:       # noqa: BLE001 — hỏng cả phần khung
+            pass
+        return fail("App gặp lỗi khi làm việc này", 500)
 
     @app.exception_handler(ApiError)
     async def api_err(request: Request, e: ApiError):
@@ -137,13 +188,13 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request, group: str = "", q: str = "", sort: str = "default", tab: str = "all", tag: str = "",
-             engine: str = "", os: str = "", px: str = "", cc: str = "", view: str = "", p: int = 1):
+             engine: str = "", os: str = "", px: str = "", cc: str = "", color: str = "", view: str = "", p: int = 1):
         view = view or request.cookies.get("n1b-view", "")
         view = view if view in ("list", "grid") else "list"
         f = {"group": group, "q": q.strip(), "sort": sort if sort in profiles.SORTS else "default",
              "tab": tab if tab in ("all", "running", "pinned") else "all", "tag": tag, "engine": engine, "os": os,
-             "px": px, "cc": cc}
-        rows = ui_routes.filters(profiles.listing(group, f["q"], f["sort"], f["tab"], tag, engine), os, px, cc)
+             "px": px, "cc": cc, "color": color}
+        rows = ui_routes.filters(profiles.listing(group, f["q"], f["sort"], f["tab"], tag, engine), os, px, cc, color)
         base = {k: v for k, v in f.items() if v and not (k == "sort" and v == "default") and not (k == "tab" and v == "all")}
 
         def url(**kw):
@@ -154,7 +205,8 @@ def create_app() -> FastAPI:
         chips = [(k, t) for k, t in (
             ("group", gname.get(group, "")), ("engine", fp.ENGINES.get(engine, "")), ("os", fp.OS_CHOICES.get(os, ("",))[0]),
             ("tag", tag and f"Thẻ: {tag}"), ("px", {"none": "Không proxy", "has": "Có proxy", "bad": "Proxy lỗi"}.get(px, "")),
-            ("cc", cc and f"IP: {cc}")) if t]
+            ("cc", cc and f"IP: {cc}"),
+            ("color", "Chưa đặt màu" if color == "none" else look.COLORS.get("#" + color, "") and "Màu: " + look.COLORS["#" + color])) if t]
         n, pages = len(rows), max(1, -(-len(rows) // PAGE))
         p = max(1, min(p, pages))
         ccs = sorted({r["c"] for r in db.q("SELECT country c FROM proxies UNION SELECT last_country c FROM profiles") if r["c"]})
@@ -168,24 +220,31 @@ def create_app() -> FastAPI:
 
     @app.get("/partials/rev", response_class=PlainTextResponse)
     def rev():
-        return f"{db.rev()}-{','.join(sorted(profiles.running_ids()))}-{len(profiles._opening)}-{len(_errors)}"
+        return f"{len(appview.ids())}-{db.rev()}-{','.join(sorted(profiles.running_ids()))}-{len(profiles._opening)}-{len(_errors)}"
 
     @app.post("/profiles/{pid}/open")
     def p_open(pid: str):
         p = profiles.get(pid)
         if not p:
             return fail("Không có hồ sơ này", 404)
+        inside = start(p)
+        return note("" if inside else f"Đang mở {p['name']}…", extra=inside)
+
+    _errors: dict[str, str] = {}
+
+    def start(p: dict) -> dict:
+        """Mở ở nền. Trả tin cho giao diện nếu hồ sơ mở trong khung của app."""
+        if appview.wanted(p) and not profiles.is_running(p["id"]):
+            return appview.trigger([p])
 
         def run():
             try:
-                profiles.open_(pid)
+                profiles.open_(p["id"])
             except ProfileError as e:
                 _errors[p["name"]] = str(e)       # lý do đã ghi nhật ký trong profiles.open_
         _errors.pop(p["name"], None)
         threading.Thread(target=run, daemon=True).start()
-        return note(f"Đang mở {p['name']}…")
-
-    _errors: dict[str, str] = {}
+        return {}
 
     @app.get("/partials/errors")
     def errors():
@@ -214,15 +273,15 @@ def create_app() -> FastAPI:
         p = profiles.get(pid)
         if p:
             profiles.update(pid, pinned=not p["pinned"])
-        return note("Đã bỏ ghim" if p and p["pinned"] else "Đã ghim lên đầu")
+        return note("Đã bỏ khỏi Yêu thích" if p and p["pinned"] else "Đã thêm vào Yêu thích")
 
     @app.post("/profiles/{pid}/regen")
-    def p_regen(pid: str):
+    def p_regen(pid: str, undo: int = 0):
         try:
-            profiles.regenerate(pid)
+            (profiles.undo_regen if undo else profiles.regenerate)(pid)
         except (ProfileError, EngineError) as e:
             return fail(str(e))
-        return note("Đã tạo dấu vân tay mới", extra={"n1b-sum": pid})
+        return note("Đã dùng lại dấu vân tay trước" if undo else "Đã tạo dấu vân tay mới", extra={"n1b-sum": pid})
 
     @app.post("/profiles/{pid}/shortcut")
     def p_shortcut(pid: str):
@@ -242,6 +301,10 @@ def create_app() -> FastAPI:
             return fail("Chưa chọn hồ sơ nào")
         names = len(ids)
         if act == "open":
+            here = [p for p in map(profiles.get, ids) if appview.wanted(p) and not profiles.is_running(p["id"])]
+            ids = [i for i in ids if i not in {p["id"] for p in here}]
+            if here and not ids:
+                return note(f"Đang mở {names} hồ sơ…", extra=appview.trigger(here))
             def run_all():
                 for pid in ids:
                     try:
@@ -249,11 +312,11 @@ def create_app() -> FastAPI:
                     except ProfileError as e:
                         _errors[(profiles.get(pid) or {}).get("name", pid)] = str(e)
             threading.Thread(target=run_all, daemon=True).start()
-            return note(f"Đang mở {names} hồ sơ…")
+            return note(f"Đang mở {names} hồ sơ…", extra=appview.trigger(here) if here else None)
         if act == "close":
             for pid in ids:
                 profiles.close(pid)
-            return note(f"Đã đóng {names} hồ sơ")
+            return note(f"Đã đóng {names} hồ sơ", extra={"n1b-unsel": 1})
         if act in ("pin", "unpin"):
             for pid in ids:
                 profiles.update(pid, pinned=act == "pin")
@@ -295,19 +358,11 @@ def create_app() -> FastAPI:
             px = {profiles.get(pid)["proxy_id"] for pid in ids} - {""}
             proxies.check_many(list(px))
             return note(f"Đang kiểm tra {len(px)} proxy…")
-        if act == "proxy":                    # dán proxy hoặc chọn từ kho, gán 1-1 theo thứ tự (lặp vòng)
-            pick = [x for x in form.getlist("pick") if proxies.get(str(x))]
-            text = str(form.get("text", ""))
-            if text.strip():
-                added, bad = proxies.add_bulk(text, str(form.get("scheme", "http")), "keep")
-                pick += added
-                if bad and not added:
-                    return fail("Proxy sai: " + "; ".join(bad[:3]))
-            if not pick:
-                return fail("Chưa có proxy nào")
-            for i, pid in enumerate(ids):
-                profiles.update(pid, proxy_id=pick[i % len(pick)])
-            return note(f"Đã gán proxy cho {names} hồ sơ", extra={"n1b-close-dlg": 1})
+        if act == "proxy":
+            try:
+                return note(px_routes.assign(form, ids), extra={"n1b-close-dlg": 1})
+            except proxies.ProxyError as e:
+                return fail(str(e))
         if act == "tags":
             add = [t for t in re.split(r"[,\n]", str(form.get("add", ""))) if t.strip()]
             rm = set(form.getlist("rm"))
@@ -320,6 +375,11 @@ def create_app() -> FastAPI:
             for pid in ids:
                 profiles.update(pid, group_id=form.get("group_id") or None)
             return note("Đã chuyển nhóm", extra={"n1b-close-dlg": 1})
+        if act == "color":
+            c = str(form.get("color", ""))
+            for pid in ids:
+                look.set_color(pid, c)
+            return note(f"Đã đặt màu cho {names} hồ sơ" if c else f"Đã bỏ màu của {names} hồ sơ", extra={"n1b-look": 1})
         if act == "notes":
             mode = form.get("mode", "set")
             for pid in ids:
@@ -341,12 +401,16 @@ def create_app() -> FastAPI:
             v = str(form.get("webrtc", ""))
             if v not in fp.WEBRTC:
                 return fail("Chọn kiểu WebRTC")
-            for pid in ids:
-                p = profiles.get(pid)
-                s = fp.merged(p["settings_d"])
-                s["webrtc"] = v
-                profiles.update(pid, settings=s)
-            return note("Đã đổi WebRTC", extra={"n1b-close-dlg": 1})
+            n = skip = 0
+            for p in map(profiles.get, ids):
+                if v not in engines.get(p["engine"]).CAPS["webrtc"]:
+                    skip += 1                 # nhân không làm được kiểu này: giữ nguyên, không ghi số giả
+                    continue
+                profiles.update(p["id"], settings={**fp.merged(p["settings_d"]), "webrtc": v})
+                n += 1
+            if not n:
+                return fail(f"Các hồ sơ này không có kiểu {fp.WEBRTC[v]}")
+            return note(f"Đã đổi WebRTC của {n} hồ sơ" + (f", {skip} hồ sơ giữ như cũ vì trình duyệt không có kiểu này" if skip else ""), extra={"n1b-close-dlg": 1})
         if act == "exts":
             mode = form.get("mode", "all")
             chosen = None if mode == "all" else [str(x) for x in form.getlist("ext")]
@@ -363,31 +427,59 @@ def create_app() -> FastAPI:
         sel = _ids(ids)
         rows = [profiles.get(i) for i in sel]
         tags = sorted({t for r in rows if r for t in r["tags_l"]})
+        can = {k for r in rows if r for k in engines.get(r["engine"]).CAPS["webrtc"]}
         return tpl.TemplateResponse(request, "_dlg.html", {"kind": kind, "ids": ",".join(sel), "n": len(sel),
                                     "tags": tags, "groups": db.q("SELECT * FROM groups ORDER BY name"),
-                                    "pxs": proxies.listing(), "exts": extensions.listing(), "webrtc": fp.WEBRTC})
+                                    "pxs": proxies.choices(), "exts": extensions.listing(), "webrtc": {k: v for k, v in fp.WEBRTC.items() if k in can}})
 
     # ---------- tạo / sửa ----------
 
+    WIN_FONTS = "Arial, Arial Black, Bahnschrift, Calibri, Calibri Light, Cambria, Cambria Math, Candara, Comic Sans MS, Consolas, Constantia, Corbel, Courier New, Ebrima, Franklin Gothic Medium, Gabriola, Gadugi, Georgia, HoloLens MDL2 Assets, Impact, Ink Free, Javanese Text, Leelawadee UI, Lucida Console, Lucida Sans Unicode, Malgun Gothic, Marlett, Microsoft Himalaya, Microsoft JhengHei, Microsoft New Tai Lue, Microsoft PhagsPa, Microsoft Sans Serif, Microsoft Tai Le, Microsoft YaHei, Microsoft Yi Baiti, MingLiU-ExtB, Mongolian Baiti, MS Gothic, MV Boli, Myanmar Text, Nirmala UI, Palatino Linotype, Segoe MDL2 Assets, Segoe Print, Segoe Script, Segoe UI, Segoe UI Emoji, Segoe UI Historic, Segoe UI Symbol, SimSun, Sitka, Sylfaen, Symbol, Tahoma, Times New Roman, Trebuchet MS, Verdana, Webdings, Wingdings, Yu Gothic"
+
+    def _host() -> dict:
+        import ctypes
+        import os
+        u = ctypes.windll.user32
+        return {"cpu": os.cpu_count() or 0, "w": u.GetSystemMetrics(0), "h": u.GetSystemMetrics(1)}
+
+    def _gpu_ctx(eng: str, os_key: str, sel: str = "") -> dict:
+        mod = engines.get(eng)
+        try:
+            items = mod.gpus(os_key) if hasattr(mod, "gpus") and mod.installed() else []
+        except Exception as e:      # noqa: BLE001 — chưa tải đủ thư viện mẫu
+            print("Danh sách card:", e, flush=True)
+            items = []
+        return {"gpus": items, "gpu_sel": sel, "gpu_name": dict(items).get(sel, "")}
+
+    def _presets() -> list[dict]:
+        return db.get("setting_presets", [])
+
     def _form_ctx(p: dict | None, bulk: bool = False, tab: str = "chung") -> dict:
+        import zoneinfo
         eng = p["engine"] if p else "chromium"
         s = fp.merged(p["settings_d"] if p else None)
         info = engines.get(eng).info(p["id"]) if p else {"version": engines.get(eng).version(), "noise_caps": engines.get(eng).CAPS["noise"]}
         mods = {k: engines.get(k) for k in fp.ENGINES}
-        return {"p": p, "s": s, "bulk": bulk, "tab": tab, "groups": db.q("SELECT * FROM groups ORDER BY name"),
+        os_key = p["os"] if p else "windows"
+        g = _gpu_ctx(eng, os_key, s["webgl_pick"])
+        info = {**info, "gpu_pick": g["gpu_name"]}
+        return {**g, "gpu_own": info.get("webgl", ""), "presets": _presets(), "has_prev": bool(p) and profiles.has_prev(p),
+                "zones": sorted(zoneinfo.available_timezones()), "win_fonts": WIN_FONTS, "dpr_l": [(x, x.replace(".", ",")) for x in fp.DPR_CHOICES],
+                "warns": fp.warnings(eng, os_key, s, {**_host(), "gpu": info.get("webgl")}), "p": p, "s": s, "bulk": bulk, "tab": tab, "groups": db.q("SELECT * FROM groups ORDER BY name"),
                 "pxs": proxies.listing(), "exts": extensions.listing(), "fp": fp, "info": info,
                 "sum": fp.summary({**(p or {"engine": eng, "os": "windows"}), "settings_d": s}, info),
                 "installed": {k: m.installed() for k, m in mods.items()},
+                "kept": [k for k in fp.ENGINES if p and (paths.KEPT / p["id"] / k).is_dir()],
                 "caps": {k: m.CAPS for k, m in mods.items()}, "all_tags": profiles.all_tags()}
 
     @app.get("/profiles/new", response_class=HTMLResponse)
-    def p_new(request: Request, bulk: int = 0):
-        return render(request, "profile_edit.html", "profiles", title="Tạo hồ sơ hàng loạt" if bulk else "Tạo hồ sơ",
-                      **_form_ctx(None, bool(bulk)))
+    def p_new(request: Request, bulk: int = 0, tab: str = "chung"):
+        return render(request, "profile_edit.html", "profiles", title="Tạo hồ sơ hàng loạt" if bulk else "Tạo hồ sơ", main_b=1,
+                      **_form_ctx(None, bool(bulk), tab))
 
     @app.get("/profiles/import", response_class=HTMLResponse)
     def p_import_page(request: Request):
-        return render(request, "import.html", "profiles", title="Nhập hồ sơ")
+        return render(request, "import.html", "profiles", title="Nhập hồ sơ", main_b=1)
 
     @app.get("/profiles/export.xlsx")
     def p_export(ids: str = ""):
@@ -405,7 +497,7 @@ def create_app() -> FastAPI:
         except Exception as e:
             return fail(f"Không đọc được file: {e}")
         msg = f"Đã tạo {n} hồ sơ" + (f" · {len(bad)} dòng lỗi: {bad[0]}" if bad else "")
-        return Response(status_code=200, headers={"HX-Redirect": "/", "HX-Trigger": json.dumps({"n1b-note": msg})})
+        return go("/", msg)
 
     @app.get("/profiles/xlsx-template")
     def p_xlsx_tpl():
@@ -419,12 +511,47 @@ def create_app() -> FastAPI:
         if not p or p["deleted_at"]:
             return RedirectResponse("/", 303)
         return render(request, "profile_edit.html", "profiles", title=p["name"],
-                      **_form_ctx(p, False, tab), running=profiles.is_running(pid))
+                      main_b=1, part="side", sel=pid, **{**app.state.pane_ctx(p), **_form_ctx(p, False, tab)})
 
     def _settings_from(form) -> dict:
         d = {k: form.get(k) for k in fp.DEFAULTS if k not in ("noise", "extensions", "bookmarks")}
         d["noise"] = form.getlist("noise")
         return d
+
+    @app.get("/partials/gpus", response_class=HTMLResponse)
+    def p_gpus(request: Request, engine: str = "chromium", os: str = "windows"):
+        ok = engine in ("chromium", "firefox") and os in fp.OS_CHOICES
+        return tpl.TemplateResponse(request, "_gpus.html", _gpu_ctx(engine, os) if ok else {"gpus": []})
+
+    def _preset_list(request: Request, msg: str):
+        return tpl.TemplateResponse(request, "_presets.html", {"presets": _presets()}, headers={"HX-Trigger": json.dumps({"n1b-note": msg})})
+
+    @app.post("/profiles/presets")
+    async def p_preset(request: Request):
+        """Lưu các mục đang chọn trên form thành mẫu; trùng tên thì ghi đè."""
+        form = await request.form()
+        name = str(form.get("preset_name", "")).strip()[:40]
+        if not name:
+            return fail("Đặt tên cho mẫu trước")
+        s = fp.clean(_settings_from(form), str(form.get("engine", "chromium")))
+        s.pop("extensions", None), s.pop("bookmarks", None)
+        s["noise_seed"] = "0"               # mỗi hồ sơ một kiểu nhiễu
+        old = next((x for x in _presets() if x["name"].lower() == name.lower()), None)
+        db.put("setting_presets", sorted([x for x in _presets() if x is not old and x["id"] != (old or {}).get("id")]
+                                         + [{"id": old["id"] if old else db.new_id()[:12], "name": name, "settings": s}], key=lambda x: x["name"].lower()))
+        return _preset_list(request, f"Đã {'cập nhật' if old else 'lưu'} mẫu {name}")
+
+    @app.post("/profiles/presets/{sid}/delete")
+    def p_preset_del(request: Request, sid: str):
+        db.put("setting_presets", [x for x in _presets() if x["id"] != sid])
+        return _preset_list(request, "Đã xoá mẫu")
+
+    def _form_proxy(form) -> str:
+        """Proxy chọn ở form tạo / sửa 1 hồ sơ. Dán sai thì ném ProxyError, chưa ghi gì."""
+        mode, text = form.get("proxy_mode"), str(form.get("proxy_text", ""))
+        if mode == "new" and text.strip():
+            return proxies.one(text, str(form.get("proxy_scheme", "http")))
+        return "" if mode == "none" else str(form.get("proxy_id", ""))
 
     @app.post("/profiles/new")
     async def p_create(request: Request):
@@ -434,35 +561,32 @@ def create_app() -> FastAPI:
         s = fp.clean(_settings_from(form), eng)
         if form.get("ext_mode") == "pick":
             s["extensions"] = [str(x) for x in form.getlist("ext")]
-        px = str(form.get("proxy_id", ""))
-        if form.get("proxy_mode") == "none":
-            px = ""
-        elif form.get("proxy_mode") == "new" and str(form.get("proxy_text", "")).strip():
-            added, bad = proxies.add_bulk(str(form.get("proxy_text")), str(form.get("proxy_scheme", "http")), "keep")
-            if bad and not added:
-                return fail("Proxy sai: " + bad[0])
-            px = added[0] if added else ""
+        new = ""
         try:
+            px = _form_proxy(form)
             if form.get("bulk"):
                 try:
                     n = max(1, min(500, int(str(form.get("count", "1")))))
                 except ValueError:
                     return fail("Số lượng không hợp lệ")
-                pxl = []
-                if str(form.get("bulk_proxies", "")).strip():
-                    pxl, bad = proxies.add_bulk(str(form.get("bulk_proxies")), str(form.get("proxy_scheme", "http")), "keep")
-                elif px:
-                    pxl = [px]
+                pxl = [px] if px else []
+                if form.get("proxy_mode") == "new" and str(form.get("bulk_proxies", "")).strip():
+                    rows, bad = proxies.read(str(form.get("bulk_proxies")), str(form.get("proxy_scheme", "http")))
+                    if bad:
+                        return fail(f"{bad[0]}. Chưa tạo hồ sơ nào")
+                    if len(rows) < n and not form.get("share"):
+                        return fail(f"{len(rows)} proxy cho {n} hồ sơ. Dán thêm {n - len(rows)} proxy, hoặc bật Dùng chung cho đủ. Chưa tạo hồ sơ nào")
+                    pxl = proxies.keep(rows[:n])
                 ids = profiles.create_bulk(n, str(form.get("name", "")) or "Hồ sơ", eng, os_key, form.get("group_id"),
                                            str(form.get("tags", "")), s, pxl)
-                msg = f"Đã tạo {len(ids)} hồ sơ"
+                msg = f"Đã tạo {len(ids)} hồ sơ" + (f", {len(pxl)} proxy dùng chung lần lượt" if pxl and len(pxl) < len(ids) else "")
             else:
-                profiles.create(str(form.get("name", "")), eng, os_key, form.get("group_id"), str(form.get("tags", "")),
+                new = profiles.create(str(form.get("name", "")), eng, os_key, form.get("group_id"), str(form.get("tags", "")),
                                 str(form.get("notes", "")), px, s, cookies=str(form.get("cookies", "")))
                 msg = "Đã tạo hồ sơ"
-        except (ProfileError, EngineError, CookieError) as e:
+        except (ProfileError, EngineError, CookieError, proxies.ProxyError) as e:
             return fail(str(e))
-        return Response(headers={"HX-Redirect": "/", "HX-Trigger": json.dumps({"n1b-note": msg})})
+        return go(f"/profiles/{new}" if new and appview.available() else "/", msg)
 
     @app.post("/profiles/{pid}")
     async def p_save(request: Request, pid: str):
@@ -470,18 +594,18 @@ def create_app() -> FastAPI:
         p = profiles.get(pid)
         if not p:
             return fail("Không có hồ sơ này", 404)
-        s = fp.clean(_settings_from(form), p["engine"])
+        eng, moved = str(form.get("engine", p["engine"])), ""
+        s = fp.clean(_settings_from(form), eng)
         s["extensions"] = [str(x) for x in form.getlist("ext")] if form.get("ext_mode") == "pick" else None
         s["bookmarks"] = p["settings_d"].get("bookmarks") or []
-        px = str(form.get("proxy_id", ""))
-        if form.get("proxy_mode") == "none":
-            px = ""
-        elif form.get("proxy_mode") == "new" and str(form.get("proxy_text", "")).strip():
-            added, bad = proxies.add_bulk(str(form.get("proxy_text")), str(form.get("proxy_scheme", "http")), "keep")
-            if bad and not added:
-                return fail("Proxy sai: " + bad[0])
-            px = added[0] if added else ""
         try:
+            px = _form_proxy(form)
+            if eng != p["engine"]:
+                n, warn = await run_in_threadpool(profiles.switch_engine, pid, eng, str(form.get("os", "")))
+                p = profiles.get(pid)
+                moved = f"Đã đổi sang {fp.ENGINES[eng]}, " + (warn or f"chép {n} cookie")
+                if eng == "chrome":
+                    px = ""
             profiles.update(pid, name=str(form.get("name", "")), group_id=form.get("group_id") or None,
                             tags=str(form.get("tags", "")), notes=str(form.get("notes", "")), proxy_id=px,
                             os=str(form.get("os", p["os"])))
@@ -492,10 +616,13 @@ def create_app() -> FastAPI:
                     import_cdp(profiles.session(pid).endpoint, parse(str(form.get("cookies"))))
                 else:
                     profiles.set_pending_cookies(pid, str(form.get("cookies")))
-        except (ProfileError, EngineError, CookieError) as e:
+        except (ProfileError, EngineError, CookieError, proxies.ProxyError) as e:
             return fail(str(e))
-        msg = "Đã lưu" + (" — áp dụng lần mở sau" if profiles.is_running(pid) else "")
-        return Response(headers={"HX-Redirect": "/", "HX-Trigger": json.dumps({"n1b-note": msg})})
+        run = profiles.is_running(pid)
+        msg = moved or "Đã lưu" + (", áp dụng từ lần mở sau" if run else "")
+        if form.get("and_open") and not run:      # nút Lưu và mở
+            return go("", msg, start(profiles.get(pid)))
+        return go("" if appview.available() else "/", msg)
 
     @app.post("/partials/summary", response_class=HTMLResponse)
     async def p_summary(request: Request):
@@ -504,20 +631,46 @@ def create_app() -> FastAPI:
         eng = str(form.get("engine", "chromium"))
         s = fp.clean(_settings_from(form), eng)
         pid = str(form.get("pid", ""))
-        info = engines.get(eng).info(pid) if profiles.valid_id(pid) else {"version": engines.get(eng).version(), "noise_caps": engines.get(eng).CAPS["noise"]}
-        rows = fp.summary({"engine": eng, "os": str(form.get("os", "windows")), "settings_d": s}, info)
-        return tpl.TemplateResponse(request, "_summary.html", {"sum": rows})
+        cur = profiles.get(pid) if profiles.valid_id(pid) else None
+        info = engines.get(eng).info(pid) if cur and cur["engine"] == eng else {"version": engines.get(eng).version(), "noise_caps": engines.get(eng).CAPS["noise"]}
+        os_key = str(form.get("os", "windows"))
+        if s["webgl_pick"] and eng != "chrome":
+            info = {**info, "gpu_pick": _gpu_ctx(eng, os_key, s["webgl_pick"])["gpu_name"]}
+        rows = fp.summary({"engine": eng, "os": os_key, "settings_d": s}, info)
+        return tpl.TemplateResponse(request, "_summary.html", {"sum": rows, "warns": _bulk_warn(form) + fp.warnings(eng, os_key, s, {**_host(), "gpu": info.get("webgl")})})
+
+    def _bulk_warn(form) -> list[str]:
+        """Tạo hàng loạt: nói trước dòng proxy sai và chuyện nhiều hồ sơ chung một proxy."""
+        n = str(form.get("count", ""))
+        if not form.get("bulk") or form.get("engine") == "chrome" or not n.isdecimal() or int(n) < 2:
+            return []
+        if form.get("proxy_mode") == "saved" and form.get("proxy_id"):
+            return [f"{n} hồ sơ dùng chung 1 proxy"]
+        if form.get("proxy_mode") != "new":
+            return []
+        rows, bad = proxies.read(str(form.get("bulk_proxies", "")), str(form.get("proxy_scheme", "http")))
+        if not rows or len(rows) >= int(n):
+            return bad[:3]
+        return bad[:3] + [f"{len(rows)} proxy cho {n} hồ sơ: " + ("dùng chung lần lượt" if form.get("share") else f"thiếu {int(n) - len(rows)} proxy")]
 
     @app.get("/profiles/{pid}/cookies.json")
-    def p_cookies(pid: str):
+    def p_cookies(request: Request, pid: str):
         p = profiles.get(pid)
-        sess = profiles.session(pid)
-        if not p or not sess or p["engine"] != "chromium":
-            return fail("Mở hồ sơ (no1tdBrowser) trước rồi mới xuất cookie")
+        if not p or p["engine"] != "chromium":
+            return fail("Chỉ xuất được cookie của hồ sơ no1tdChromium")
+        ep = profiles.endpoint(pid)
+        if not ep:
+            return fail("Mở hồ sơ trước rồi mới xuất cookie")
+        if request.headers.get("x-check"):              # giao diện hỏi trước (app.js, data-dl): được thì mới đi tới địa chỉ tải
+            return Response(status_code=204)
         from ..cookies import export_cdp
-        return Response(json.dumps(export_cdp(sess.endpoint), ensure_ascii=False, indent=1),
+        return Response(json.dumps(export_cdp(ep), ensure_ascii=False, indent=1),
                         media_type="application/json",
                         headers={"Content-Disposition": f'attachment; filename="cookies-{pid[:8]}.json"'})
+
+    @app.get("/browser", response_class=HTMLResponse)
+    def browser_page(request: Request):
+        return render(request, "browser.html", "browser", title="Trình duyệt", n_all=profiles.counts()["all"])
 
     # ================= NHÓM =================
 
@@ -536,7 +689,7 @@ def create_app() -> FastAPI:
         if db.one("SELECT id FROM groups WHERE name=?", (name,)):
             return fail("Đã có nhóm tên này")
         db.ex("INSERT INTO groups(name, created) VALUES(?,?)", (name, time.time()))
-        return Response(headers={"HX-Refresh": "true"})
+        return go("", f"Đã thêm nhóm {name}")
 
     @app.post("/groups/{gid}/rename")
     def groups_rename(gid: int, name: str = Form("")):
@@ -553,7 +706,7 @@ def create_app() -> FastAPI:
     def groups_delete(gid: int):
         db.ex("UPDATE profiles SET group_id=NULL WHERE group_id=?", (gid,))
         db.ex("DELETE FROM groups WHERE id=?", (gid,))
-        return Response(headers={"HX-Refresh": "true"})
+        return go("", "Đã xoá nhóm")
 
     # ================= PROXY =================
 
@@ -574,8 +727,8 @@ def create_app() -> FastAPI:
         added, bad = proxies.add_bulk(text, scheme, mode, label)
         if check:
             proxies.check_many(added)
-        msg = f"Đã thêm {len(added)} proxy" + (f" · {len(bad)} dòng lỗi: {bad[0]}" if bad else "")
-        return note(msg, err=bool(bad) and not added, extra={"n1b-close-dlg": 1, "n1b-reload": 1})
+        msg = f"Đã thêm {len(added)} proxy" + (f", {len(bad)} dòng sai. {bad[0]}" if bad else "")
+        return note(msg, err=bool(bad), extra={"n1b-close-dlg": 1, "n1b-reload": 1})
 
     @app.post("/proxies/rotating")
     def proxies_rot(kind: str = Form(""), provider: str = Form(""), key: str = Form(""), new_url: str = Form(""),
@@ -638,7 +791,7 @@ def create_app() -> FastAPI:
                 e = extensions.add_store(str(form.get("src", "")))
         except extensions.ExtError as e:
             return fail(str(e))
-        return Response(headers={"HX-Refresh": "true", "HX-Trigger": json.dumps({"n1b-note": f"Đã thêm {e['name']}"})})
+        return go("", f"Đã thêm {e['name']}")
 
     @app.post("/extensions/{eid}/toggle")
     def ext_toggle(eid: str):
@@ -660,7 +813,7 @@ def create_app() -> FastAPI:
                 extensions._register(eid, r["source"])
         except Exception as e:
             return fail(f"Không cập nhật được: {e}")
-        return Response(headers={"HX-Refresh": "true"})
+        return go("", "Đã cập nhật tiện ích")
 
     @app.post("/extensions/{eid}/delete")
     def ext_delete(eid: str):
@@ -668,7 +821,7 @@ def create_app() -> FastAPI:
             extensions.remove(eid)
         except extensions.ExtError as e:
             return fail(str(e))
-        return Response(headers={"HX-Refresh": "true"})
+        return go("", "Đã xoá tiện ích")
 
     # ================= THÙNG RÁC =================
 
@@ -692,8 +845,7 @@ def create_app() -> FastAPI:
             n = profiles.purge(ids)
         else:
             return fail("Thao tác không hợp lệ")
-        return Response(headers={"HX-Refresh": "true", "HX-Trigger": json.dumps(
-            {"n1b-note": f"{'Đã khôi phục' if act == 'restore' else 'Đã xoá vĩnh viễn'} {n} hồ sơ"})})
+        return go("", f"{'Đã khôi phục' if act == 'restore' else 'Đã xoá vĩnh viễn'} {n} hồ sơ")
 
     # ================= DẤU VÂN TAY (thư viện mẫu) =================
 
@@ -708,7 +860,7 @@ def create_app() -> FastAPI:
             except Exception:
                 items = []
         rows = [{"name": t, **chromium.template_info(t)} for t in items]
-        return render(request, "fingerprints.html", "finger", title="Dấu vân tay", rows=rows, os_key=os_key)
+        return render(request, "fingerprints.html", "finger", title="Mẫu máy", rows=rows, os_key=os_key)
 
     @app.post("/fingerprints/use")
     def fp_use(template: str = Form(""), os_key: str = Form("windows"), name: str = Form("")):
@@ -716,7 +868,7 @@ def create_app() -> FastAPI:
             pid = profiles.create(name or template, "chromium", os_key, template=template)
         except (ProfileError, EngineError) as e:
             return fail(str(e))
-        return Response(headers={"HX-Redirect": f"/profiles/{pid}"})
+        return go(f"/profiles/{pid}", "Đã tạo hồ sơ")
 
     # ================= NHẬT KÝ =================
 
@@ -727,8 +879,8 @@ def create_app() -> FastAPI:
         if level in ("error", "warn"):
             w.append("l.level IN ('error','warn')" if level == "warn" else "l.level='error'")
         if q.strip():
-            w.append("(l.msg LIKE ? OR p.name LIKE ?)")
-            args += [f"%{q.strip()}%"] * 2
+            w.append(db.like("l.msg", "p.name"))
+            args += [db.fold(q.strip())] * 2
         if w:
             sql += " WHERE " + " AND ".join(w)
         sql += " ORDER BY l.id DESC LIMIT 500"
@@ -742,14 +894,15 @@ def create_app() -> FastAPI:
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, tab: str = "chung"):
         from ..engines import chromium, firefox
-        eng = [{"key": "chromium", "name": "no1tdBrowser (Chromium)", "ok": chromium.installed(),
+        from . import backup_routes
+        eng = [{"key": "chromium", "name": "no1tdChromium", "ok": chromium.installed(),
                 "ver": chromium.version(), "state": _install_state.get("chromium")},
-               {"key": "firefox", "name": "Firefox (Camoucat)", "ok": firefox.installed(),
+               {"key": "firefox", "name": "no1tdFirefox", "ok": firefox.installed(),
                 "ver": firefox.version(), "state": _install_state.get("firefox")},
                {"key": "chrome", "name": "Chrome gốc (Google Chrome trên máy)", "ok": engines.get("chrome").installed(),
                 "ver": engines.get("chrome").version(), "state": None}]
         return render(request, "settings.html", "settings", title="Cài đặt", tab=tab, eng=eng,
-                      api=db.get("api", {"enabled": True, "key": ""}), port=PORT, data_dir=str(paths.DATA))
+                      api=db.get("api", {"enabled": True, "key": ""}), port=PORT, data_dir=str(paths.DATA), **backup_routes.ctx())
 
     @app.post("/settings/engine/{key}/install")
     def engine_install(key: str):
@@ -778,7 +931,7 @@ def create_app() -> FastAPI:
         elif key == "-":
             api["key"] = ""
         db.put("api", api)
-        return Response(headers={"HX-Refresh": "true"})
+        return go("", "Đã lưu")
 
     # ================= ĐỒNG BỘ THAO TÁC / SẮP XẾP CỬA SỔ =================
 
@@ -797,6 +950,7 @@ def create_app() -> FastAPI:
         form = await request.form()
         ids = _ids(str(form.get("ids", ""))) or list(profiles.running_ids())
         try:
+            await run_in_threadpool(appview.detach, ids)
             n = winarrange.arrange(ids, str(form.get("layout", "grid")), int(str(form.get("screen", "0")) or 0),
                                    int(str(form.get("cols", "0")) or 0), int(str(form.get("gap", "0")) or 0),
                                    bool(form.get("same_size")))
@@ -811,7 +965,7 @@ def create_app() -> FastAPI:
         ids = _ids(str(form.get("ids", "")))
         master = str(form.get("master", ""))
         try:
-            mirror.start(master, [i for i in ids if i != master],
+            await run_in_threadpool(mirror.start, master, [i for i in ids if i != master],
                          mouse=bool(form.get("mouse")), keys=bool(form.get("keys")), scroll=bool(form.get("scroll")))
         except Exception as e:
             return fail(str(e))
@@ -848,11 +1002,16 @@ def create_app() -> FastAPI:
 
     # ================= QUY TRÌNH (RPA) + NHIỆM VỤ =================
     from . import rpa_routes
-    rpa_routes.register(app, render, note, fail, _ids)
+    rpa_routes.register(app, render, note, fail, _ids, tpl, go)
 
     ui_routes.register(app, render, note, fail, tpl)
+    px_routes.register(app, fail, note, tpl, _ids)
 
     # ================= REST API v1 (kiểu PolyLogin / AdsPower) =================
+    from . import backup_routes
+    backup_routes.register(app, render, note, fail, tpl)
+    from . import acc_routes
+    acc_routes.register(app, render, note, fail, tpl)
     from . import api_routes
     api_routes.register(app, ApiError)
 

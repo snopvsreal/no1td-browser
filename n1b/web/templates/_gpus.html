@@ -1,0 +1,1 @@
+<select id="f-gpu" name="webgl_pick"><option value="">Theo mẫu máy{% if gpu_own %} · {{ gpu_own }}{% endif %}</option>{% for k, v in gpus %}<option value="{{ k }}"{% if k == gpu_sel %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>

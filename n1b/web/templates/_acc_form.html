@@ -1,0 +1,14 @@
+{% from "_macros.html" import icon %}
+<form hx-post="/accounts/save" hx-swap="none" autocomplete="off" hx-on::after-request="if(event.detail.successful) this.closest('dialog').close()">
+  {% if a %}<input type="hidden" name="id" value="{{ a.id }}">{% endif %}
+  <div class="dlg-h"><h2>{{ 'Sửa tài khoản' if a else 'Thêm tài khoản' }}</h2><button class="btn sm ghost icon x" type="button" data-close aria-label="Đóng">{{ icon('x', 16) }}</button></div>
+  <div class="dlg-b">
+    <div class="row"><label for="ac-site">Trang web</label><div class="ctl"><input type="text" id="ac-site" name="site" value="{{ a.site if a else '' }}" list="ac-sites" placeholder="facebook.com" required{% if not a %} autofocus{% endif %}><datalist id="ac-sites">{% for s in sites %}<option value="{{ s }}">{% endfor %}</datalist></div></div>
+    <div class="row"><label for="ac-user">Tên đăng nhập</label><div class="ctl"><input type="text" id="ac-user" name="username" value="{{ a.username if a else '' }}" maxlength="200" required spellcheck="false"></div></div>
+    <div class="row"><label for="ac-pw">Mật khẩu</label><div class="ctl"><input type="password" id="ac-pw" name="password" autocomplete="new-password" placeholder="{{ 'Để trống để giữ như cũ' if a and a.has_pw else '' }}">{% if a and a.has_pw %}<label class="sw"><input type="checkbox" name="pw_clear" value="1"><i></i>Xoá</label>{% endif %}</div></div>
+    <div class="row"><label for="ac-otp">Khoá 2FA</label><div class="ctl"><input type="text" id="ac-otp" name="otp" class="mono" spellcheck="false" placeholder="{{ 'Để trống để giữ như cũ' if a and a.has_otp else 'JBSW Y3DP EHPK 3PXP hoặc otpauth://' }}">{% if a and a.has_otp %}<label class="sw"><input type="checkbox" name="otp_clear" value="1"><i></i>Xoá</label>{% endif %}</div></div>
+    <div class="row"><label for="ac-prof">Hồ sơ</label><div class="ctl"><select id="ac-prof" name="profile_id"><option value="">Chưa gắn</option>{% for p in profs %}<option value="{{ p.id }}"{% if p.id == pid %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div></div>
+    <div class="row top"><label for="ac-note">Ghi chú</label><div class="ctl"><textarea id="ac-note" name="notes" rows="2" maxlength="2000">{{ a.notes if a else '' }}</textarea></div></div>
+  </div>
+  <div class="dlg-f"><button class="btn" type="button" data-close>Huỷ</button><button class="btn pri">{{ 'Lưu' if a else 'Thêm tài khoản' }}</button></div>
+</form>

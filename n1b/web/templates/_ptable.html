@@ -2,10 +2,11 @@
 {% macro row_menu(p) %}
 <details class="menu"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác với {{ p.name }}">{{ icon('vmore', 16) }}</summary>
   <div class="pop">
-    {% if p.running %}<button hx-post="/profiles/{{ p.id }}/focus" hx-swap="none">{{ icon('open', 16) }}Tới cửa sổ</button><button hx-post="/profiles/{{ p.id }}/close" hx-swap="none">{{ icon('stop', 16) }}Đóng</button>
+    {% if p.running %}<button hx-post="/profiles/{{ p.id }}/focus" hx-swap="none">{{ icon('open', 16) }}Tới trình duyệt</button>{% if p.engine != 'chrome' and in_app %}<button hx-post="/profiles/{{ p.id }}/place" hx-vals='{"to":"{{ 'window' if p.inside else 'app' }}"}' hx-swap="none">{{ icon('link' if p.inside else 'sidebar', 16) }}{{ 'Tách ra cửa sổ riêng' if p.inside else 'Đưa vào app' }}</button>{% endif %}<button hx-post="/profiles/{{ p.id }}/close" hx-swap="none">{{ icon('stop', 16) }}Đóng</button>
     {% else %}<button hx-post="/profiles/{{ p.id }}/open" hx-swap="none">{{ icon('play', 16) }}Mở</button>{% endif %}
     <a href="/profiles/{{ p.id }}">{{ icon('edit', 16) }}Sửa</a>
-    <button hx-post="/profiles/{{ p.id }}/pin" hx-swap="none">{{ icon('pin', 16) }}{{ 'Bỏ ghim' if p.pinned else 'Ghim lên đầu' }}</button>
+    <button hx-post="/profiles/{{ p.id }}/pin" hx-swap="none">{{ icon('star', 16) }}{{ 'Bỏ yêu thích' if p.pinned else 'Yêu thích' }}</button>
+    <button type="button" data-look="{{ p.id }}">{{ icon('image', 16) }}Đổi ảnh, màu</button>
     <hr><button hx-post="/profiles/{{ p.id }}/clone" hx-swap="none">{{ icon('copy', 16) }}Nhân bản</button>
     {% if p.engine != 'chrome' %}<a href="/profiles/{{ p.id }}?tab=cookie">{{ icon('cookie', 16) }}Cookie</a>
     <button hx-post="/profiles/{{ p.id }}/regen" hx-swap="none" hx-confirm="Tạo dấu vân tay mới cho {{ p.name }}? Cookie và đăng nhập giữ nguyên." data-ok="Tạo mới">{{ icon('shuffle', 16) }}Dấu vân tay mới</button>{% endif %}
@@ -20,7 +21,7 @@
 {% macro act(p) %}{% if p.running %}<button class="btn sm" hx-post="/profiles/{{ p.id }}/close" hx-swap="none">Đóng</button>{% else %}<button class="btn sm pri" hx-post="/profiles/{{ p.id }}/open" hx-swap="none"{% if p.opening %} disabled{% endif %}>{{ icon('play', 14) }}Mở</button>{% endif %}{% endmacro %}
 <div id="ptable" class="list" hx-get="{{ live_url }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#ptable" hx-swap="outerHTML" data-live>
   <div class="tabs">
-    {% for k, v in [('all', 'Tất cả'), ('running', 'Đang chạy'), ('pinned', 'Đã ghim')] %}
+    {% for k, v in [('all', 'Tất cả'), ('running', 'Đang chạy'), ('pinned', 'Yêu thích')] %}
     <a class="tab{% if f.tab == k %} on{% endif %}" href="{{ url(tab=k) }}">{{ v }}<span class="n">{{ counts[k] }}</span></a>
     {% endfor %}
     {% for g in gtabs %}<a class="tab{% if f.group == g.id|string %} on{% endif %}" href="{{ url(group='' if f.group == g.id|string else g.id) }}"><i class="gdot" style="--g:{{ gcolor(g.id, g.color) }}"></i>{{ g.name }}<span class="n">{{ g.n }}</span></a>{% endfor %}
@@ -32,6 +33,7 @@
         <input type="hidden" name="tab" value="{{ f.tab }}"><input type="hidden" name="q" value="{{ f.q }}"><input type="hidden" name="sort" value="{{ f.sort }}">
         <label class="fld"><span>Nhóm</span><select name="group"><option value="">Mọi nhóm</option><option value="none"{% if f.group == 'none' %} selected{% endif %}>Chưa chia nhóm</option>{% for g in groups %}<option value="{{ g.id }}"{% if f.group == g.id|string %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
         <label class="fld"><span>Thẻ</span><select name="tag"><option value="">Mọi thẻ</option>{% for t in tags %}<option{% if f.tag == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+        <label class="fld"><span>Màu</span><select name="color"><option value="">Mọi màu</option><option value="none"{% if f.color == 'none' %} selected{% endif %}>Chưa đặt màu</option>{% for c, n in look.COLORS.items() %}<option value="{{ c[1:] }}"{% if f.color == c[1:] %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
         <label class="fld"><span>Proxy</span><select name="px">{% for k, v in [('', 'Có hoặc không'), ('has', 'Có proxy'), ('none', 'Không proxy'), ('bad', 'Proxy lỗi')] %}<option value="{{ k }}"{% if f.px == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
         <label class="fld"><span>Quốc gia của IP</span><select name="cc"><option value="">Mọi quốc gia</option>{% for c in ccs %}<option{% if f.cc == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
         <label class="fld"><span>Trình duyệt</span><select name="engine"><option value="">Mọi trình duyệt</option>{% for k, v in engines.items() %}<option value="{{ k }}"{% if f.engine == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
@@ -49,7 +51,7 @@
     <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('proxy', 14) }}Proxy{{ icon('down', 12) }}</summary>
       <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/proxy')">Gán proxy lần lượt</button><button name="act" value="check_proxy">Kiểm tra proxy</button><button name="act" value="proxy_none">Bỏ proxy</button></div></details>
     <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('groups', 14) }}Sắp xếp{{ icon('down', 12) }}</summary>
-      <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/group')">Chuyển nhóm</button><button type="button" onclick="n1bDlg('/profiles/dlg/tags')">Thêm / bỏ thẻ</button><button type="button" onclick="n1bDlg('/profiles/dlg/notes')">Sửa ghi chú</button><button type="button" onclick="n1bDlg('/profiles/dlg/rename')">Đổi tên hàng loạt</button><hr><button name="act" value="pin">Ghim lên đầu</button><button name="act" value="unpin">Bỏ ghim</button></div></details>
+      <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/group')">Chuyển nhóm</button><button type="button" onclick="n1bDlg('/profiles/dlg/tags')">Thêm / bỏ thẻ</button><button type="button" onclick="n1bDlg('/profiles/dlg/color')">Đặt màu</button><button type="button" onclick="n1bDlg('/profiles/dlg/notes')">Sửa ghi chú</button><button type="button" onclick="n1bDlg('/profiles/dlg/rename')">Đổi tên hàng loạt</button><hr><button name="act" value="pin">Yêu thích</button><button name="act" value="unpin">Bỏ yêu thích</button></div></details>
     <details class="menu" data-align="left"><summary class="btn sm ghost">{{ icon('gear', 14) }}Cấu hình{{ icon('down', 12) }}</summary>
       <div class="pop"><button type="button" onclick="n1bDlg('/profiles/dlg/webrtc')">Đổi WebRTC</button><button type="button" onclick="n1bDlg('/profiles/dlg/exts')">Chọn tiện ích</button><button name="act" value="regen" hx-confirm="Tạo dấu vân tay mới cho các hồ sơ đã chọn? Cookie và dữ liệu giữ nguyên." data-ok="Tạo mới">Dấu vân tay mới</button><hr><button name="act" value="clear_cache">Xoá bộ nhớ đệm</button><button class="danger" name="act" value="clear_cookies" hx-confirm="Xoá cookie của các hồ sơ đã chọn? Mọi trang trong đó sẽ bị đăng xuất." data-ok="Xoá cookie">Xoá cookie</button></div></details>
     <details class="menu" data-align="left"><summary class="btn sm ghost icon" title="Thao tác khác" aria-label="Thao tác khác">{{ icon('more', 14) }}</summary>
@@ -76,7 +78,7 @@
   <div class="gridv" id="pscroll">
     {% for p in rows %}
     <article class="tile{% if p.running %} run{% endif %}" data-pid="{{ p.id }}" tabindex="0" aria-label="{{ p.name }}">
-      <header class="tile-h"><input type="checkbox" class="chk rowchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}"><b title="{{ p.name }}">{{ p.name }}</b>{{ row_menu(p) }}</header>
+      <header class="tile-h"><input type="checkbox" class="chk rowchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}">{{ pav(p, 20) }}<b title="{{ p.name }}">{{ p.name }}</b>{{ row_menu(p) }}</header>
       <div class="shot"><div class="off">{{ os_icon(p.os, 32) }}<span>{{ p.spec.os }}, {{ p.spec.browser }}</span><small>{{ p.spec.hw }}</small></div>{% if p.running and previews and p.engine != 'firefox' %}<img alt="" data-shot="/profiles/{{ p.id }}/shot">{% endif %}</div>
       <footer class="tile-f">{% if p.opening %}{{ state(p) }}<span class="sp"></span>{% else %}<div class="tx">{{ ip(p) }}</div>{% endif %}{{ act(p) }}</footer>
     </article>
@@ -103,7 +105,7 @@
       <tr data-pid="{{ p.id }}" tabindex="0"{% if p.running %} class="run"{% endif %}>
         <td class="c-chk"><input type="checkbox" class="chk rowchk" value="{{ p.id }}" aria-label="Chọn {{ p.name }}"></td>
         <td class="c-no num">{{ p.seq }}</td>
-        <td><div class="tx"><b title="{{ p.name }}">{{ p.name }}{% if p.pinned %} {{ icon('pin', 13) }}{% endif %}</b><small title="{{ p.notes }}"><i class="gdot" style="--g:{{ gcolor(p.group_id, p.group_color) if p.group_name else 'var(--t-dis)' }}"></i>{{ p.group_name or 'Chưa chia nhóm' }}{% if p.notes %}<span class="nt"> · {{ p.notes }}</span>{% endif %}</small></div></td>
+        <td><div class="nm-c">{{ pav(p, 26) }}<div class="tx"><b title="{{ p.name }}">{{ p.name }}{% if p.pinned %} {{ icon('star', 13) }}{% endif %}</b><small title="{{ p.notes }}"><i class="gdot" style="--g:{{ gcolor(p.group_id, p.group_color) if p.group_name else 'var(--t-dis)' }}"></i>{{ p.group_name or 'Chưa chia nhóm' }}{% if p.notes %}<span class="nt"> · {{ p.notes }}</span>{% endif %}</small></div></div></td>
         <td class="c-fp"><div class="tx">{{ finger(p) }}</div></td>
         <td class="c-proxy"><div class="tx">{{ ip(p) }}</div></td>
         <td class="c-status">{{ state(p) }}</td>

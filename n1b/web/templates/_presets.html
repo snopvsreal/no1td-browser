@@ -1,0 +1,4 @@
+{% from "_macros.html" import icon %}
+{% for x in presets %}<div class="pre-r"><button type="button" class="go" data-shut data-preset='{{ x.settings|tojson }}'>{{ x.name }}</button><button type="button" class="btn icon sm ghost" title="Xoá mẫu" aria-label="Xoá mẫu {{ x.name }}" hx-post="/profiles/presets/{{ x.id }}/delete" hx-target="#presets" hx-swap="innerHTML" hx-confirm="Xoá mẫu cài đặt {{ x.name }}? Hồ sơ đã dùng mẫu này giữ nguyên cài đặt." data-ok="Xoá mẫu">{{ icon('x', 14) }}</button></div>
+{% else %}<span class="muted pre-0">Chưa có mẫu nào</span>{% endfor %}<hr>
+<div class="pre-n"><input type="text" name="preset_name" maxlength="40" aria-label="Tên mẫu mới" placeholder="Tên mẫu mới"><button type="button" class="btn sm" hx-post="/profiles/presets" hx-include="#pform" hx-target="#presets" hx-swap="innerHTML">Lưu mẫu</button></div>

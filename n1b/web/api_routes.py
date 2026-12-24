@@ -6,9 +6,10 @@ import json
 import time
 
 from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
-from .. import __version__, db, fp, profiles, proxies
+from .. import __version__, db, fp, profiles, proxies, rpa
 from ..engines import EngineError
 from ..profiles import ProfileError
 
@@ -35,10 +36,10 @@ def _start(pid: str, headless: bool = False, robot: bool = True) -> dict:
 def _create(d: dict) -> str:
     px = d.get("proxy_id") or ""
     if d.get("proxy"):
-        added, bad = proxies.add_bulk(str(d["proxy"]), str(d.get("proxy_type") or "http"), "keep")
-        if bad and not added:
-            raise ProfileError("Proxy sai: " + bad[0])
-        px = added[0] if added else ""
+        try:
+            px = proxies.one(str(d["proxy"]), str(d.get("proxy_type") or "http"))
+        except proxies.ProxyError as e:
+            raise ProfileError(str(e)) from e
     s = fp.clean({**fp.DEFAULTS, **(d.get("settings") or {})}, str(d.get("engine") or "chromium"))
     return profiles.create(str(d.get("name") or ""), str(d.get("engine") or "chromium"), str(d.get("os") or "windows"),
                            d.get("group_id"), d.get("tags") or [], str(d.get("notes") or ""), px, s,
@@ -136,6 +137,34 @@ def register(app, ApiError):
         except Exception as e:
             raise ApiError(str(e))
         return ok({"count": n})
+
+    @app.get("/api/v1/flows")
+    def a_flows():
+        return {"ok": True, "data": [{"id": f["id"], "name": f["name"], "nodes": f["count"], "updated": f["updated"]} for f in rpa.listing()]}
+
+    @app.post("/api/v1/flows/{fid}/run")
+    async def a_flow_run(request: Request, fid: str):
+        """{"profiles": [mã…], "data": {…}, "parallel": 1, "close_after": true} — data vào $trigger và ghi đè biến cùng tên."""
+        try:
+            d = await request.json()
+            ids = [str(x) for x in d.get("profiles") or [] if profiles.get(str(x))]
+            data, par = d.get("data") or {}, int(d.get("parallel") or 1)
+        except (ValueError, TypeError, AttributeError) as e:
+            raise ApiError("Dữ liệu gửi không phải JSON đúng", "BAD_REQUEST") from e
+        if not ids or not isinstance(data, dict):
+            raise ApiError("Cần profiles (mã hồ sơ) và data là một đối tượng", "BAD_REQUEST")
+        try:
+            rid = await run_in_threadpool(rpa.run, fid, ids, par, bool(d.get("close_after")), "", None, {"trigger": data})
+        except RuntimeError as e:
+            raise ApiError(str(e), "RUN_FAILED") from e
+        return {"ok": True, "data": {"run": rid}}
+
+    @app.get("/api/v1/runs/{rid}")
+    def a_run(rid: int):
+        r = rpa.record(rid)
+        if not r:
+            raise ApiError("Không có lần chạy này", "NOT_FOUND", 404)
+        return {"ok": True, "data": {k: v for k, v in r.items() if k != "graph"}}
 
     @app.get("/api/v1/groups")
     def a_groups():

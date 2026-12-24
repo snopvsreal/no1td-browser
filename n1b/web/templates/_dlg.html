@@ -1,21 +1,22 @@
-{% from "_macros.html" import icon, seg %}
-{% set titles = {'proxy': 'Gán proxy lần lượt', 'tags': 'Thêm / bỏ thẻ', 'group': 'Chuyển nhóm', 'notes': 'Sửa ghi chú', 'rename': 'Đổi tên hàng loạt', 'webrtc': 'Đổi WebRTC', 'exts': 'Chọn tiện ích'} %}
-<form hx-post="/profiles/bulk" hx-swap="none" hx-on::after-request="if(event.detail.successful) this.closest('dialog').close()">
+{% from "_macros.html" import icon, seg, px_opt %}
+{% set titles = {'proxy': 'Gán proxy lần lượt', 'tags': 'Thêm / bỏ thẻ', 'group': 'Chuyển nhóm', 'notes': 'Sửa ghi chú', 'color': 'Đặt màu', 'rename': 'Đổi tên hàng loạt', 'webrtc': 'Đổi WebRTC', 'exts': 'Chọn tiện ích'} %}
+<form{% if kind == 'proxy' %} class="px-dlg"{% endif %} hx-post="/profiles/bulk" hx-swap="none" hx-on::after-request="if(event.detail.successful && event.detail.elt === this) this.closest('dialog').close()">
   <input type="hidden" name="ids" value="{{ ids }}"><input type="hidden" name="act" value="{{ kind }}">
   <div class="dlg-h"><h2>{{ titles.get(kind, '') }} cho {{ n }} hồ sơ</h2>
     <button class="btn sm ghost icon x" type="button" onclick="this.closest('dialog').close()" aria-label="Đóng">{{ icon('x', 16) }}</button></div>
   <div class="dlg-b">
   {% if kind == 'proxy' %}
-    <div class="row top"><label for="dlg-text">Dán proxy mới</label><div class="ctl"><textarea id="dlg-text" name="text" rows="6" class="mono" placeholder="host:port:user:pass&#10;socks5://user:pass@host:port"></textarea></div></div>
-    <div class="row"><span class="lb">Kiểu</span><div class="ctl">{{ seg('scheme', {'http': 'HTTP', 'https': 'HTTPS', 'socks5': 'SOCKS5'}, 'http') }}</div></div>
-    <div class="row top"><span class="lb">Hoặc chọn từ kho</span><div class="ctl" style="display:grid;gap:4px;max-height:220px;overflow:auto">
-      {% for x in pxs %}<label class="sw"><input type="checkbox" name="pick" value="{{ x.id }}"><i></i>{{ x.label or host_port(x.url) }} <span class="muted small">{{ x.country or '' }} {{ x.ip or '' }}</span></label>
-      {% else %}<span class="muted">Kho proxy trống</span>{% endfor %}</div></div>
+    <div class="bar">{{ seg('src', {'paste': 'Dán danh sách', 'store': 'Chọn từ kho'}, 'paste', () if pxs else ('store',)) }}<span class="sp"></span><span data-src="paste">{{ seg('scheme', {'http': 'HTTP', 'https': 'HTTPS', 'socks5': 'SOCKS5'}, 'http') }}</span></div>
+    <textarea name="text" rows="5" class="mono" spellcheck="false" aria-label="Danh sách proxy, mỗi dòng 1 proxy" placeholder="host:port:user:pass&#10;socks5://user:pass@host:port" data-src="paste" autofocus></textarea>
+    <div class="pxl" data-src="store" hidden>{% for x in pxs %}{{ px_opt(x) }}{% endfor %}</div>
+    <div id="px-plan" hx-post="/profiles/dlg/proxy/plan" hx-include="closest form" hx-trigger="change from:closest form, input delay:250ms from:closest form" hx-swap="innerHTML" hx-sync="this:replace"></div>
   {% elif kind == 'tags' %}
     <div class="row"><label for="dlg-add">Thêm thẻ</label><div class="ctl"><input id="dlg-add" type="text" name="add" placeholder="tách bằng dấu phẩy" autofocus></div></div>
     {% if tags %}<div class="row top"><span class="lb">Bỏ thẻ</span><div class="ctl">{% for t in tags %}<label class="sw"><input type="checkbox" name="rm" value="{{ t }}"><i></i>{{ t }}</label>{% endfor %}</div></div>{% endif %}
   {% elif kind == 'group' %}
     <div class="row"><label for="dlg-group_id">Nhóm</label><div class="ctl"><select id="dlg-group_id" name="group_id"><option value="">Chưa chia nhóm</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div></div>
+  {% elif kind == 'color' %}
+    <div class="swatches lg" role="radiogroup" aria-label="Màu"><label class="none" title="Không màu"><input type="radio" name="color" value="" aria-label="Không màu" checked><i></i></label>{% for c, n in look.COLORS.items() %}<label title="{{ n }}" style="--g:{{ c }}"><input type="radio" name="color" value="{{ c }}" aria-label="{{ n }}"><i></i></label>{% endfor %}</div>
   {% elif kind == 'notes' %}
     <div class="row"><span class="lb">Cách sửa</span><div class="ctl">{{ seg('mode', {'set': 'Thay toàn bộ', 'append': 'Thêm vào cuối'}, 'set') }}</div></div>
     <div class="row top"><label for="dlg-notes">Ghi chú</label><div class="ctl"><textarea id="dlg-notes" name="notes" rows="4" autofocus></textarea></div></div>
@@ -29,5 +30,5 @@
     <div class="row top"><span class="lb"></span><div class="ctl" style="display:grid;gap:4px">{% for e in exts %}<label class="sw"><input type="checkbox" name="ext" value="{{ e.id }}"><i></i>{{ e.name }}</label>{% else %}<span class="muted">Chưa có tiện ích</span>{% endfor %}</div></div>
   {% endif %}
   </div>
-  <div class="dlg-f"><button class="btn" type="button" onclick="this.closest('dialog').close()">Huỷ</button><button class="btn pri">{{ {'proxy': 'Gán proxy', 'tags': 'Lưu thẻ', 'group': 'Chuyển nhóm', 'notes': 'Lưu ghi chú', 'rename': 'Đổi tên', 'webrtc': 'Đổi WebRTC', 'exts': 'Lưu tiện ích'}.get(kind) }}</button></div>
+  <div class="dlg-f"><button class="btn" type="button" onclick="this.closest('dialog').close()">Huỷ</button><button class="btn pri"{% if kind == 'proxy' %} id="px-go" disabled{% endif %}>{{ {'proxy': 'Gán proxy', 'tags': 'Lưu thẻ', 'group': 'Chuyển nhóm', 'notes': 'Lưu ghi chú', 'color': 'Đặt màu', 'rename': 'Đổi tên', 'webrtc': 'Đổi WebRTC', 'exts': 'Lưu tiện ích'}.get(kind) }}</button></div>
 </form>

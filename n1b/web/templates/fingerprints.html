@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, os_icon %}
+{% block top %}<h1>{{ title }}</h1>
+  <div class="bar"><label class="search">{{ icon('search', 16) }}<input type="search" placeholder="Tên máy, GPU, độ phân giải" data-fpq data-search aria-label="Lọc mẫu máy"></label></div>
+{% endblock %}
 {% block main %}
 <div class="page">
   <div class="tabs">
     {% for k, v in oses.items() %}<a class="tab{% if k == os_key %} on{% endif %}" href="/fingerprints?os={{ k }}">{{ os_icon(k, 14) }}{{ v[0] }}</a>{% endfor %}
-    <span class="sp"></span>
-    <label class="search" style="width:280px">{{ icon('search', 16) }}<input type="search" placeholder="Tên máy, GPU, độ phân giải" data-fpq data-search aria-label="Lọc mẫu máy"></label>
   </div>
   {% if rows %}
   <div class="tbl-wrap">

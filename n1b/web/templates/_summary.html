@@ -1,1 +1,2 @@
+{% if warns %}<ul class="warns">{% for w in warns %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
 <dl>{% for k, v in sum if v and v != '—' %}<dt>{{ k }}</dt><dd title="{{ v }}">{{ v }}</dd>{% endfor %}</dl>

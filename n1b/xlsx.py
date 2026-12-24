@@ -80,8 +80,7 @@ def import_rows(data: bytes, filename: str) -> tuple[int, list[str]]:
                 gid = row["id"] if row else db.ex("INSERT INTO groups(name, created) VALUES(?, strftime('%s','now'))", (g,))
             px = ""
             if (r.get("proxy") or "").strip():
-                added, errs = proxies.add_bulk(r["proxy"], "http", "skip")
-                px = added[0] if added else (proxies.listing(proxies.host_port(proxies.normalize(r["proxy"])))[:1] or [{}])[0].get("id", "")
+                px = proxies.one(r["proxy"])
             s = fp.clean({**fp.DEFAULTS, "start_url": r.get("start_url", ""), "webrtc": r.get("webrtc") or "replace"},
                          r.get("engine") or "chromium")
             profiles.create(name, (r.get("engine") or "chromium").strip().lower(), (r.get("os") or "windows").strip().lower(),

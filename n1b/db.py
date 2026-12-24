@@ -5,6 +5,7 @@ import json
 import sqlite3
 import threading
 import time
+import unicodedata
 import uuid
 
 from . import paths
@@ -41,7 +42,28 @@ CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, name TEXT NOT NULL, flow_
   created REAL);
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, flow_id TEXT, profile_id TEXT,
   started REAL, ended REAL, status TEXT, msg TEXT);
+CREATE INDEX IF NOT EXISTS ix_runs_flow ON runs(flow_id, id);
+CREATE TABLE IF NOT EXISTS flow_vers (id INTEGER PRIMARY KEY AUTOINCREMENT, flow_id TEXT, at REAL, name TEXT, graph TEXT);
+CREATE INDEX IF NOT EXISTS ix_flow_vers ON flow_vers(flow_id, id);
+CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, profile_id TEXT DEFAULT '', site TEXT NOT NULL, username TEXT NOT NULL,
+  password TEXT DEFAULT '', totp TEXT DEFAULT '', notes TEXT DEFAULT '', created REAL, updated REAL);
+CREATE INDEX IF NOT EXISTS ix_accounts_profile ON accounts(profile_id);
+CREATE TABLE IF NOT EXISTS avatars (profile_id TEXT PRIMARY KEY, img BLOB);
 """
+# cột thêm sau: (bảng, cột, kiểu)
+ADDED = [("flows", "graph", "TEXT DEFAULT ''"), ("runs", "steps", "INTEGER DEFAULT 0"), ("runs", "test", "INTEGER DEFAULT 0"),
+         ("profiles", "color", "TEXT DEFAULT ''"), ("profiles", "mark", "TEXT DEFAULT ''")]
+
+
+def fold(v) -> str:
+    """Bỏ dấu, chữ thường: gõ "nguyen" cũng ra "Nguyễn"."""
+    s = unicodedata.normalize("NFD", str(v or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c)).replace("đ", "d")
+
+
+def like(*cols: str) -> str:
+    """Điều kiện tìm: một trong các cột chứa chữ đang gõ (tham số là fold(chữ), mỗi cột 1 lần)."""
+    return "(" + " OR ".join(f"instr(fold({c}), ?) > 0" for c in cols) + ")"
 
 
 def conn() -> sqlite3.Connection:
@@ -50,9 +72,13 @@ def conn() -> sqlite3.Connection:
         if _conn is None:
             c = sqlite3.connect(paths.DB_FILE, check_same_thread=False, isolation_level=None)
             c.row_factory = sqlite3.Row
+            c.create_function("fold", 1, fold, deterministic=True)
             c.execute("PRAGMA journal_mode=WAL")
             c.execute("PRAGMA foreign_keys=ON")
             c.executescript(SCHEMA)
+            for t, col, kind in ADDED:
+                if col not in {r[1] for r in c.execute(f"PRAGMA table_info({t})")}:
+                    c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {kind}")
             _conn = c
         return _conn
 

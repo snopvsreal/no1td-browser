@@ -1,12 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block main %}
-<div class="page">
+{% block top %}<h1>{{ title }}</h1>
   <div class="bar">
-    <form class="bar" hx-post="/extensions/add" hx-swap="none" style="flex:1">
-      <input type="text" name="src" placeholder="Link hoặc mã tiện ích trên Chrome Web Store" style="flex:1;max-width:520px" aria-label="Link Chrome Web Store">
-      <button class="btn pri">{{ icon('plus', 16) }}Thêm tiện ích</button>
-    </form>
+    <span class="sp"></span>
     <details class="menu"><summary class="btn">Thêm từ máy{{ icon('down', 14) }}</summary>
       <div class="pop form">
         <form hx-post="/extensions/add" hx-encoding="multipart/form-data" hx-swap="none" style="display:grid;gap:8px">
@@ -22,9 +18,16 @@
         </form>
       </div>
     </details>
+    <form class="bar" hx-post="/extensions/add" hx-swap="none" style="flex:0 1 460px;margin:0">
+      <input type="text" name="src" placeholder="Link hoặc mã tiện ích trên Chrome Web Store" style="flex:1" aria-label="Link Chrome Web Store">
+      <button class="btn pri">{{ icon('plus', 16) }}Thêm tiện ích</button>
+    </form>
   </div>
+{% endblock %}
+{% block main %}
+<div class="page">
   {% if rows %}
-  <div class="tbl-wrap" style="margin-top:12px">
+  <div class="tbl-wrap" >
     <table class="t">
       <thead><tr><th style="width:56px">Bật</th><th>Tiện ích</th><th style="width:110px">Phiên bản</th><th class="c-tags" style="width:140px">Dùng được cho</th><th class="c-notes" style="width:140px">Nguồn</th><th class="c-act" style="width:190px"></th></tr></thead>
       <tbody>
@@ -33,7 +36,7 @@
         <td><label class="sw"><input type="checkbox" hx-post="/extensions/{{ e.id }}/toggle" hx-swap="none"{% if e.enabled %} checked{% endif %} aria-label="Bật {{ e.name }}"><i></i></label></td>
         <td><div class="tx"><b>{{ e.name }}</b><small>{{ e.id }}</small></div></td>
         <td>{{ e.version }}</td>
-        <td class="c-tags">{{ 'Firefox' if e.firefox else 'no1tdBrowser' }}</td>
+        <td class="c-tags">{{ 'no1tdFirefox' if e.firefox else 'no1tdChromium' }}</td>
         <td class="c-notes muted">{{ 'Web Store' if e.source == 'store' else ('Thư mục' if e.source.startswith('folder:') else 'File') }}</td>
         <td class="c-act">
           {% if e.source == 'store' or e.source.startswith('folder:') %}<button class="btn sm ghost" hx-post="/extensions/{{ e.id }}/update" hx-swap="none">Cập nhật</button>{% endif %}

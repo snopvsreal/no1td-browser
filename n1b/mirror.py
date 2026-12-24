@@ -45,7 +45,7 @@ class Follower:
         self.pid = pid
         ep = profiles.endpoint(pid)
         if not ep:
-            raise RuntimeError("hồ sơ không chạy nhân no1tdBrowser")
+            raise RuntimeError("hồ sơ không chạy nhân no1tdChromium")
         self.c = Cdp(ep)
         self.sess = None
         self.target = None
@@ -132,6 +132,8 @@ def start(master: str, followers: list[str], mouse: bool = True, keys: bool = Tr
     stop()
     if not profiles.valid_id(master) or not followers:
         raise RuntimeError("Chọn 1 cửa sổ chính và ít nhất 1 cửa sổ theo")
+    from . import appview
+    appview.detach([master, *followers])        # đồng bộ nghe chuột / phím theo cửa sổ -> cần cửa sổ riêng
     hw = winarrange.main_window(master)
     if not hw:
         raise RuntimeError("Không thấy cửa sổ chính — hồ sơ đó có đang mở không?")

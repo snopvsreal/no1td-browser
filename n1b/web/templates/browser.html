@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block main %}
+<div class="page"><div class="empty"><span class="win">{{ icon('browser', 24) }}</span>{% if n_all %}<h3>Chọn một hồ sơ để xem</h3>{% else %}<h3>Tạo hồ sơ đầu tiên</h3><a class="btn pri" href="/profiles/new">{{ icon('plus', 16) }}Tạo hồ sơ</a>{% endif %}</div></div>
+{% endblock %}

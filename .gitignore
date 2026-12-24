@@ -9,3 +9,6 @@ build/
 data-demo/
 data-test/
 *.log
+data-*/
+libs-thu/
+thu-bk/

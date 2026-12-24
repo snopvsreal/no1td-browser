@@ -1,0 +1,6 @@
+<div id="bk-job" class="bk-job{% if not job.state %} none{% endif %}"{% if job.state == 'running' %} hx-get="/backup/job" hx-trigger="every 1s [!document.hidden]" hx-swap="outerHTML"{% endif %} role="status">
+{% if job.state == 'running' %}<div class="bk-l"><b>{{ 'Đang khôi phục' if job.kind == 'restore' else 'Đang sao lưu' }}</b><span class="muted ell">{{ job.label }}</span><span class="num">{% if job.total %}{{ (job.done * 100 / job.total)|int }}%{% endif %}</span><button class="btn sm" type="button" hx-post="/backup/stop" hx-swap="none">Dừng</button></div>
+<div class="bk-bar"><i style="--v:{{ (job.done / job.total) if job.total else 0 }}"></i></div>
+{% elif job.state %}<div class="bk-l {{ 'err-t' if job.state == 'error' }}"><span>{{ job.msg }}</span>{% if job.file %}<button class="btn sm" type="button" hx-post="/backup/show" hx-swap="none">Mở thư mục</button>{% endif %}</div>
+{% if job.warn %}<ul>{% for w in job.warn[:30] %}<li>{{ w }}</li>{% endfor %}{% if job.warn|length > 30 %}<li>và {{ job.warn|length - 30 }} mục nữa</li>{% endif %}</ul>{% endif %}{% endif %}
+</div>

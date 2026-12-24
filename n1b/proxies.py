@@ -21,6 +21,10 @@ class ProxyError(RuntimeError):
     pass
 
 
+class ProxyDown(ProxyError):
+    """Không nối được tới cổng proxy (khác với nhà cung cấp bắt chờ, proxy đã xoá…)."""
+
+
 def _row(r: dict | None) -> dict | None:
     if r:
         try:
@@ -32,6 +36,15 @@ def _row(r: dict | None) -> dict | None:
 
 def get(pid: str) -> dict | None:
     return _row(db.one("SELECT * FROM proxies WHERE id=?", (pid,)))
+
+
+def name(x: dict) -> str:
+    return x.get("label") or (host_port(x["url"]) if x.get("url") else "Proxy xoay")
+
+
+def choices() -> list[dict]:
+    """Kho proxy để chọn: chạy được trước, ít hồ sơ dùng trước, lỗi xuống cuối."""
+    return sorted(listing(), key=lambda x: (x["status"] == "bad", x["status"] != "ok", x["used_by"]))
 
 
 def listing(q: str = "", kind: str = "", status: str = "") -> list[dict]:
@@ -48,8 +61,8 @@ def listing(q: str = "", kind: str = "", status: str = "") -> list[dict]:
     elif status == "new":
         sql += " AND (status='' OR status IS NULL)"
     if q:
-        sql += " AND (label LIKE ? OR url LIKE ? OR ip LIKE ? OR note LIKE ? OR country LIKE ?)"
-        args += [f"%{q}%"] * 5
+        sql += " AND " + db.like("label", "url", "ip", "note", "country")
+        args += [db.fold(q)] * 5
     sql += " ORDER BY seq DESC, created DESC"
     rows = [_row(r) for r in db.q(sql, args)]
     use = usage()
@@ -103,7 +116,11 @@ def normalize(line: str, scheme: str = "http") -> str:
         sch = "socks5"
     if sch not in SCHEMES:
         raise ValueError(f"kiểu {sch} không hỗ trợ")
-    if not u.hostname or not u.port:
+    try:
+        port = u.port
+    except ValueError as e:
+        raise ValueError("cổng phải là số từ 1 tới 65535") from e
+    if not u.hostname or not port:
         raise ValueError("thiếu máy chủ hoặc cổng")
     cred = ""
     if u.username or u.password:
@@ -115,40 +132,88 @@ def normalize(line: str, scheme: str = "http") -> str:
 _LINE = re.compile(r"^(?P<p>[^\s\[{]+)\s*(?:\[(?P<link>[^\]]*)\])?\s*(?:\{(?P<note>[^}]*)\})?\s*$")
 
 
-def add_bulk(text: str, scheme: str = "http", mode: str = "skip", label: str = "") -> tuple[list[str], list[str]]:
-    """Nhập nhiều dòng. mode: skip = bỏ trùng, keep = giữ trùng. Trả (id đã thêm theo thứ tự, dòng lỗi)."""
+def parse(text: str, scheme: str = "http") -> list[dict]:
+    """Đọc từng dòng, CHƯA ghi gì: {line, url, link, note, err, dup}. err = dòng sai vì sao, dup = trùng với dòng số mấy."""
     scheme = scheme if scheme in SCHEMES else "http"
-    have = {r["url"] for r in db.q("SELECT url FROM proxies WHERE kind='static' OR kind='link'")}
-    added, bad = [], []
-    seq = (db.one("SELECT MAX(seq) m FROM proxies") or {}).get("m") or 0
-    for raw in text.splitlines():
+    out, seen = [], {}
+    for i, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        r = {"line": i, "url": "", "link": "", "note": "", "err": "", "dup": 0}
+        out.append(r)
         m = _LINE.match(line)
         if not m:
-            bad.append(line[:80])
+            r["err"] = "không nhận ra dạng proxy"
             continue
         try:
-            url = normalize(m.group("p"), scheme)
+            r["url"] = normalize(m.group("p"), scheme)
         except ValueError as e:
-            bad.append(f"{mask(m.group('p'))[:60]} ({e})")
+            r["err"] = str(e)
             continue
-        if mode == "skip" and url in have:
+        r["link"], r["note"] = (m.group("link") or "").strip(), (m.group("note") or "").strip()[:200]
+        if r["link"] and not re.match(r"^https?://\S+$", r["link"]):
+            r["err"] = "link đổi IP phải là http(s)://…"
             continue
-        link = (m.group("link") or "").strip()
-        if link and not re.match(r"^https?://\S+$", link):
-            bad.append(f"{mask(url)[:60]} (link đổi IP phải là http(s)://…)")
-            continue
-        pid = db.new_id()[:12]
-        seq += 1
-        rot = {"kind": "link", "change_url": link} if link else {}
-        db.ex("INSERT INTO proxies(id, label, kind, scheme, url, change_url, rot, note, created, seq) "
-              "VALUES(?,?,?,?,?,?,?,?,?,?)",
-              (pid, label.strip()[:60], "link" if link else "static", urlsplit(url).scheme, url, link,
-               json.dumps(rot), (m.group("note") or "").strip()[:200], time.time(), seq))
-        have.add(url)
-        added.append(pid)
+        first = seen.setdefault(r["url"], i)
+        r["dup"] = 0 if first == i else first
+    return out
+
+
+def read(text: str, scheme: str = "http") -> tuple[list[dict], list[str]]:
+    """Danh sách để GÁN cho hồ sơ: (dòng đúng, lời báo dòng sai). Dòng trùng cũng là sai, không thì 2 hồ sơ chung 1 proxy."""
+    rows = parse(text, scheme)
+    return ([r for r in rows if not r["err"] and not r["dup"]],
+            [f"Dòng {r['line']}: {r['err'] or 'trùng dòng ' + str(r['dup'])}" for r in rows if r["err"] or r["dup"]])
+
+
+def _insert(r: dict, label: str = "") -> str:
+    pid = db.new_id()[:12]
+    seq = ((db.one("SELECT MAX(seq) m FROM proxies") or {}).get("m") or 0) + 1
+    db.ex("INSERT INTO proxies(id, label, kind, scheme, url, change_url, rot, note, created, seq) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          (pid, label.strip()[:60], "link" if r["link"] else "static", urlsplit(r["url"]).scheme, r["url"], r["link"],
+           json.dumps({"kind": "link", "change_url": r["link"]} if r["link"] else {}), r["note"], time.time(), seq))
+    return pid
+
+
+def known(url: str) -> dict | None:
+    """Proxy trong kho đúng địa chỉ + đúng tài khoản này."""
+    return _row(db.one("SELECT * FROM proxies WHERE url=? AND kind IN ('static', 'link') ORDER BY seq LIMIT 1", (url,)))
+
+
+def keep(rows: list[dict]) -> list[str]:
+    """Các dòng read() đã nhận -> mã proxy theo đúng thứ tự; proxy có sẵn trong kho thì dùng lại, không thêm bản thứ hai."""
+    out = []
+    for r in rows:
+        x = known(r["url"])
+        if x and r["link"] and r["link"] != x["change_url"]:        # dán kèm link đổi IP mới: ghi vào proxy đang có
+            db.ex("UPDATE proxies SET kind='link', change_url=?, rot=? WHERE id=?",
+                  (r["link"], json.dumps({**x["rot_d"], "kind": "link", "change_url": r["link"]}), x["id"]))
+        out.append(x["id"] if x else _insert(r))
+    return out
+
+
+def one(text: str, scheme: str = "http") -> str:
+    """Proxy dán cho 1 hồ sơ -> mã trong kho. Sai hoặc dán nhiều proxy thì báo, chưa ghi gì."""
+    rows = parse(text, scheme)
+    bad = next((r for r in rows if r["err"]), None)
+    if bad:
+        raise ProxyError(f"Dòng {bad['line']}: {bad['err']}" if len(rows) > 1 else f"Proxy chưa đúng: {bad['err']}")
+    if len(rows) != 1:
+        raise ProxyError("Mỗi hồ sơ chỉ dùng 1 proxy, bạn đang dán " + str(len(rows)) if rows else "Chưa dán proxy nào")
+    return keep(rows)[0]
+
+
+def add_bulk(text: str, scheme: str = "http", mode: str = "skip", label: str = "") -> tuple[list[str], list[str]]:
+    """Nhập vào kho. mode: skip = bỏ trùng, keep = giữ trùng. Trả (id đã thêm theo thứ tự, dòng lỗi)."""
+    have = {r["url"] for r in db.q("SELECT url FROM proxies WHERE kind='static' OR kind='link'")}
+    added, bad = [], []
+    for r in parse(text, scheme):
+        if r["err"]:
+            bad.append(f"Dòng {r['line']}: {r['err']}")
+        elif mode != "skip" or r["url"] not in have:
+            have.add(r["url"])
+            added.append(_insert(r, label))
     return added, bad
 
 
@@ -270,6 +335,7 @@ def rotate(pid: str) -> dict:
                       **({"wait_until": now + e.wait} if e.wait else {}))
             raise ProxyError(str(e)) from e
     db.ex("UPDATE proxies SET status='', ip='', country='' WHERE id=?", (pid,))
+    db.ex("UPDATE profiles SET last_ip='', last_country='' WHERE proxy_id=?", (pid,))       # IP cũ hết đúng
     return p
 
 
@@ -306,23 +372,37 @@ def probe(url: str | None) -> dict:
             "lat": d.get("lat"), "lon": d.get("lon"), "ms": int((time.time() - t) * 1000)}
 
 
-def check(pid: str) -> dict:
+def check(pid: str, url: str = "") -> dict:
+    """url: địa chỉ trình duyệt đang dùng thật (proxy xoay: khỏi xin địa chỉ mới của nhà cung cấp)."""
     p = get(pid)
     if not p:
         raise ProxyError("Không có proxy này")
     try:
-        url = resolve(pid)
+        url = url or resolve(pid)
         if url.startswith("socks4"):
             raise RuntimeError("socks4: chỉ kiểm tra được khi mở hồ sơ")
         g = probe(url)
-        db.ex("UPDATE proxies SET status='ok', ip=?, country=?, city=?, ms=?, checked=? WHERE id=?",
-              (g["ip"], g["cc"], g["city"], g["ms"], time.time(), pid))
+        # AND url: trong lúc thử, proxy xoay có thể đã sang địa chỉ khác, kết quả này không còn là của nó
+        db.ex("UPDATE proxies SET status='ok', ip=?, country=?, city=?, ms=?, checked=? WHERE id=? AND url=?",
+              (g["ip"], g["cc"], g["city"], g["ms"], time.time(), pid, url))
         return {"ok": True, **g}
     except Exception as e:
         msg = error_vi(e)
-        db.ex("UPDATE proxies SET status='bad', ip='', country='', city=?, ms=NULL, checked=? WHERE id=?",
-              (msg, time.time(), pid))
+        mark_bad(pid, msg, url)
         return {"ok": False, "error": msg}
+
+
+def mark_bad(pid: str, why: str, url: str = "") -> None:
+    db.ex("UPDATE proxies SET status='bad', ip='', country='', city=?, ms=NULL, checked=? WHERE id=? AND (?='' OR url=?)",
+          (why, time.time(), pid, url, url))
+
+
+def back(pid: str, url: str) -> None:
+    """Cổng proxy nối lại được: thử lại cho ra IP; socks4 app không thử được nên chỉ bỏ dấu lỗi."""
+    if url.startswith("socks4"):
+        db.ex("UPDATE proxies SET status='', city='' WHERE id=? AND url=?", (pid, url))
+    else:
+        check(pid, url)
 
 
 def check_many(ids: list[str]) -> None:
@@ -354,4 +434,4 @@ def reachable(url: str) -> None:
         with socket.create_connection((u.hostname, u.port), timeout=6):
             return
     except OSError as e:
-        raise ProxyError(f"Không kết nối được proxy {u.hostname}:{u.port}") from e
+        raise ProxyDown(f"Không kết nối được proxy {u.hostname}:{u.port}") from e

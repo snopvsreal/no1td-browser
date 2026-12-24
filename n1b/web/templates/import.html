@@ -2,7 +2,7 @@
 {% from "_macros.html" import icon %}
 {% block top %}<a class="btn sm ghost icon" href="/" title="Quay lại" aria-label="Quay lại">{{ icon('back', 16) }}</a><h1>Nhập hồ sơ</h1>{% endblock %}
 {% block main %}
-<div class="page pad-b">
+<div class="page pad">
   <div class="set">
     <h2>Từ file Excel / CSV</h2>
     <form hx-post="/profiles/import" hx-encoding="multipart/form-data" hx-swap="none">
@@ -22,7 +22,7 @@
         <tr><td>proxy</td><td title="host:port:user:pass hoặc scheme://user:pass@host:port">host:port:user:pass hoặc scheme://user:pass@host:port</td></tr>
         <tr><td>cookies</td><td title="Cookie JSON (1 dòng)">Cookie JSON (1 dòng)</td></tr>
         <tr><td>start_url</td><td title="Trang khởi động">Trang khởi động</td></tr>
-        <tr><td>webrtc</td><td title="off / replace / real">off / replace / real</td></tr>
+        <tr><td>webrtc</td><td title="off / replace / tcp / real">off / replace / tcp / real</td></tr>
       </tbody>
     </table>
   </div>

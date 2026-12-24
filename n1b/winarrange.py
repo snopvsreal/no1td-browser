@@ -8,7 +8,7 @@ import re
 import subprocess
 from ctypes import wintypes
 
-u32 = ctypes.windll.user32
+u32 = ctypes.WinDLL("user32")          # bản riêng: ctypes.windll dùng chung kiểu tham số với winchrome.py
 EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 _PID_RE = re.compile(r"profiles[\\/]+([0-9a-f]{32})", re.I)
@@ -58,11 +58,12 @@ def _proc_map() -> dict[int, str]:
 
 def windows_for(ids: list[str] | None = None) -> dict[str, list[int]]:
     pm = _proc_map()
-    want = set(ids) if ids else None
+    from . import native_pane
+    want, inside = (set(ids) if ids else None), native_pane.hwnds()
     out: dict[str, list[int]] = {}
 
     def cb(hwnd, lp):
-        if not u32.IsWindowVisible(hwnd) or u32.GetWindowTextLengthW(hwnd) == 0:
+        if not u32.IsWindowVisible(hwnd) or u32.GetWindowTextLengthW(hwnd) == 0 or hwnd in inside:
             return True
         if u32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW:
             return True

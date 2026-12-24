@@ -90,9 +90,21 @@ def import_cdp(endpoint: str, items: list[dict]) -> int:
             x["expires"] = c["expires"]
         if c.get("sameSite"):
             x["sameSite"] = c["sameSite"]
+        if c.get("hostOnly"):           # ghi domain thì thành cookie của cả tên miền con, __Host-* bị từ chối
+            x["url"] = f"http{'s' if x.get('secure') else ''}://{x.pop('domain')}{x.get('path') or '/'}"
         cookies.append(x)
-    _cdp(endpoint, "Storage.setCookies", {"cookies": cookies})
-    return len(cookies)
+    try:
+        _cdp(endpoint, "Storage.setCookies", {"cookies": cookies})
+        return len(cookies)
+    except CookieError:                 # 1 cookie sai là trình duyệt từ chối cả loạt -> nạp từng cái
+        n = 0
+        for x in cookies:
+            try:
+                _cdp(endpoint, "Storage.setCookies", {"cookies": [x]})
+                n += 1
+            except CookieError:
+                pass
+        return n
 
 
 def export_cdp(endpoint: str) -> list[dict]:

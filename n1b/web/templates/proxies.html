@@ -1,21 +1,22 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, seg %}
-{% block top %}<h1>Proxy</h1>{% endblock %}
-{% block main %}
-<div class="page">
+{% block top %}<h1>{{ title }}</h1>
   <form class="bar" hx-get="/proxies" hx-target="#xtable" hx-select="#xtable" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, input changed delay:250ms from:[data-search]">
     <input type="hidden" name="kind" value="{{ f.kind }}">
     <label class="search">{{ icon('search', 16) }}<input type="search" name="q" value="{{ f.q }}" placeholder="Máy chủ, IP, nhãn, quốc gia" data-search aria-label="Tìm proxy"></label>
     <input type="hidden" name="status" value="{{ f.status }}">
     <span class="sp"></span>
-    <button class="btn" type="button" hx-post="/proxies/bulk" hx-vals='{"act":"check_all"}' hx-swap="none">{{ icon('check', 16) }}Kiểm tra tất cả</button>
-    <div class="split">
+    <button class="btn" type="button" hx-post="/proxies/bulk" hx-vals='{"act":"check_all"}' hx-swap="none" data-dup>{{ icon('check', 16) }}<span class="lbl">Kiểm tra tất cả</span></button>
+    <div class="split" data-dup>
       <button class="btn pri" type="button" onclick="document.getElementById('dlg-add').showModal()">{{ icon('plus', 16) }}Thêm proxy</button>
       <details class="menu"><summary class="btn pri" aria-label="Thêm proxy xoay" title="Thêm proxy xoay">{{ icon('down', 14) }}</summary>
         <div class="pop"><button type="button" onclick="document.getElementById('dlg-rot').showModal()">{{ icon('refresh', 16) }}Thêm proxy xoay</button></div>
       </details>
     </div>
   </form>
+{% endblock %}
+{% block main %}
+<div class="page">
   <div id="xtable" class="list" hx-get="{{ live_url }}" hx-trigger="live" hx-disinherit="hx-select hx-swap hx-target" hx-select="#xtable" hx-swap="outerHTML" data-live>
     <div class="tabs">
       {% for k, st, v, n in [('', '', 'Tất cả', cnt.all), ('', 'ok', 'Chạy được', cnt.ok), ('', 'bad', 'Lỗi', cnt.bad), ('', 'new', 'Chưa kiểm tra', cnt.all - cnt.ok - cnt.bad), ('rot', '', 'Proxy xoay', cnt.rot)] %}
@@ -66,7 +67,7 @@
     </div>
     {% else %}
     <div class="empty"><span class="win">{{ icon('proxy', 24) }}</span><h3>{{ 'Không có proxy khớp' if f.q or f.kind or f.status else 'Thêm proxy đầu tiên' }}</h3>
-      {% if f.q or f.kind or f.status %}<a class="btn" href="/proxies">Bỏ lọc</a>{% else %}<button class="btn pri" type="button" onclick="document.getElementById('dlg-add').showModal()">{{ icon('plus', 16) }}Thêm proxy</button>{% endif %}</div>
+      {% if f.q or f.kind or f.status %}<a class="btn" href="/proxies">Bỏ lọc</a>{% else %}<div class="bar"><button class="btn pri" type="button" data-first onclick="document.getElementById('dlg-add').showModal()">{{ icon('plus', 16) }}Thêm proxy</button><button class="btn" type="button" onclick="document.getElementById('dlg-rot').showModal()">{{ icon('refresh', 16) }}Thêm proxy xoay</button></div>{% endif %}</div>
     {% endif %}
     <div class="foot"><span>{{ rows|length }} proxy</span></div>
   </div>
@@ -116,26 +117,8 @@
 <script>
 (function () {
   if (window.__n1bProxies) return; window.__n1bProxies = true;
-  function sync() {
-    var root = document.getElementById("xtable"); if (!root) return;
-    var on = root.querySelectorAll("input.xchk:checked"), bar = root.querySelector(".selbar"), tabs = root.querySelector(".tabs");
-    root.querySelectorAll("input.xchk").forEach(function (b) { b.closest("tr").classList.toggle("sel", b.checked); });
-    if (bar) { bar.hidden = !on.length; tabs.hidden = !!on.length; bar.querySelector(".cnt b").textContent = on.length;
-      bar.querySelector("[name=ids]").value = Array.from(on).map(function (b) { return b.value; }).join(","); }
-  }
-  document.addEventListener("change", function (e) {
-    if (e.target.id === "xall") document.querySelectorAll("input.xchk").forEach(function (b) { b.checked = e.target.checked; });
-    if (e.target.matches("input.xchk, #xall")) sync();
-    if (e.target.name === "kind" && e.target.closest("#dlg-rot")) {
-      var k = e.target.value; document.querySelectorAll("#dlg-rot [data-rk]").forEach(function (x) { x.hidden = x.dataset.rk !== (k === "api" ? "api" : "link"); });
-      document.querySelector("#dlg-rot [data-rk=link] [name=change_url]").closest(".row").hidden = k === "auto";
-    }
-  });
-  document.addEventListener("click", function (e) { if (e.target.closest("[data-xunsel]")) { document.querySelectorAll("input.xchk, #xall").forEach(function (b) { b.checked = false; }); sync(); } });
   document.addEventListener("click", function (e) { var b = e.target.closest("[data-xedit]"); if (!b) return; var d = document.getElementById("dlg-xe"), f = d.querySelector("form");
     f.setAttribute("hx-post", "/proxies/" + b.dataset.xedit + "/edit"); htmx.process(f); f.label.value = b.dataset.label; f.note.value = b.dataset.note; d.showModal(); f.label.focus(); });
-  document.body.addEventListener("htmx:afterSettle", sync);
-  document.body.addEventListener("n1b-unsel", function () { document.querySelectorAll("input.xchk, #xall").forEach(function (b) { b.checked = false; }); sync(); });
   document.body.addEventListener("n1b-reload", function () { var t = document.getElementById("xtable"); if (t) htmx.trigger(t, "live"); });
 })();
 </script>

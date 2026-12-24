@@ -1,0 +1,9 @@
+{# hộp Gán proxy: từng hồ sơ sẽ nhận proxy nào. Chỉ xem, chưa ghi #}
+{% if lines %}
+<div class="pxp-h"><b>{{ good }} proxy cho {{ need }} hồ sơ</b>{% if bad %}<span class="err-t">{{ 'Sửa dòng ' ~ bad|map(attribute='line')|join(', ') ~ ' rồi gán' }}</span>{% elif extra %}<span class="muted">Dư {{ extra }} proxy{{ ', vẫn thêm vào kho' if lines[0].line }}</span>{% endif %}
+  {% if not bad and (good < need or share) %}<label class="sw"><input type="checkbox" name="share" value="1"{% if share %} checked{% endif %}><i></i>Dùng chung cho đủ</label>{% endif %}</div>
+<div class="pxp">{% for r in rows[:200] %}<div class="{{ r.kind }}"><b title="{{ r.p.name }}">{{ r.p.name }}</b>{% if r.name %}<span title="{{ r.name }}">{{ r.name }}</span><small>{{ r.note }}</small>{% else %}<small class="w">{{ r.note }}</small>{% endif %}</div>{% endfor %}
+  {% if rows|length > 200 %}<div><small class="w">Và {{ rows|length - 200 }} hồ sơ nữa</small></div>{% endif %}
+  {% for b in late %}<div class="bad"><b></b><small class="w">Dòng {{ b.line }}: {{ b.err or 'trùng dòng ' ~ b.dup }}</small></div>{% endfor %}</div>
+{% endif %}
+<button class="btn pri" id="px-go" hx-swap-oob="true"{% if bad or not n %} disabled{% endif %}>{{ 'Gán cho ' ~ n ~ ' hồ sơ' if n and not bad else 'Gán proxy' }}</button>
