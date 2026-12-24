@@ -588,7 +588,23 @@ def _close_external(pid: str) -> None:
         from websockets.sync.client import connect
         with connect(ws["webSocketDebuggerUrl"], open_timeout=3, max_size=None) as c:
             c.send(json.dumps({"id": 1, "method": "Browser.close"}))
+        for _ in range(50):
+            if not engines.get("chromium").running(pid):
+                return
+            time.sleep(0.1)
     except Exception:
+        pass
+    _kill_external(pid)
+
+
+def _kill_external(pid: str) -> None:
+    """App bị tắt ngang lúc hồ sơ đang khởi động: trình duyệt còn đó mà không có cổng để gọi. Tắt đúng tiến trình của hồ sơ này."""
+    import subprocess
+    cmd = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*" + pid + "*' -and $_.CommandLine -notlike '*--type=*' } "
+           "| ForEach-Object { taskkill /PID $_.ProcessId /T /F }")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
         pass
 
 

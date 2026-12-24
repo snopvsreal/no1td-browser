@@ -12,3 +12,6 @@ data-test/
 data-*/
 libs-thu/
 thu-bk/
+installer/out/
+build/
+build.log

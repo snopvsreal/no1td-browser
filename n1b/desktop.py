@@ -87,6 +87,20 @@ def _frameless(window, url: str) -> None:
     window.load_url(url)
 
 
+_mutex = None
+
+
+def _front() -> None:
+    """Bấm biểu tượng lần 2: đưa cửa sổ đang mở lên trước."""
+    import ctypes
+    u = ctypes.WinDLL("user32")
+    h = u.FindWindowW(None, APP_NAME)
+    if h:
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)
+        u.SetForegroundWindow(h)
+
+
 def main() -> None:
     global URL
     for st in (sys.stdout, sys.stderr):
@@ -97,10 +111,12 @@ def main() -> None:
     from .web.app import PORT
     URL = f"http://127.0.0.1:{PORT}"
     if _already(URL):                   # app đã mở: không mở lần 2
-        import webbrowser
-        print("no1tdBrowser đang chạy", flush=True)
+        _front()
         return
     import ctypes
+    if APP_ID == "no1td.browser":       # bộ cài nhìn khoá này để biết app đang mở (AppMutex)
+        global _mutex
+        _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\no1tdBrowser-app")
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     from . import backup, profiles, rpa
     threading.Thread(target=_serve, args=(PORT,), daemon=True, name="server").start()

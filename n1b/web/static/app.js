@@ -202,7 +202,7 @@
   function live() { $$("[data-live]").forEach(function (z) { htmx.trigger(z, "live"); }); if ($("#pane") && ls.get("pane", "")) loadPane(); }
   window.n1bLive = live;
   function tick() {
-    if (D.hidden || !$("[data-live]") || $("details.menu[open], dialog[open]")) return;
+    if (D.hidden || !$("[data-live]") || $("details.menu[open], dialog[open], [data-live] .htmx-request")) return;
     var a = $(".app"), el = D.activeElement; if (!a || (el && el.offsetParent && /INPUT|TEXTAREA|SELECT/.test(el.tagName) && !/checkbox|radio/.test(el.type) && el.closest("[data-live], #pane"))) return;
     fetch("/partials/rev").then(function (r) { return r.text(); }).then(function (v) {
       if (!v || v === a.dataset.rev) return; a.dataset.rev = v; live();
@@ -210,6 +210,8 @@
     }).catch(function () {});
   }
   setInterval(tick, 2000);
+  // nút nằm trong bảng đang chờ trả lời: vẽ lại bảng lúc này là mất nút, mất luôn lời báo và việc bỏ chọn. Để lượt sau
+  D.addEventListener("htmx:beforeSwap", function (e) { var z = e.detail.elt; if (z.matches && z.matches("[data-live]") && z.querySelector(".htmx-request")) { e.detail.shouldSwap = false; $(".app").dataset.rev = ""; } });
   D.addEventListener("n1b-note", function () { setTimeout(tick, 60); });   // vừa làm xong 1 việc -> cập nhật ngay
 
   /* ---------- bảng lệnh ---------- */
