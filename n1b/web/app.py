@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException
 
-from .. import look, __version__, appview, db, engines, extensions, fp, live, paths, profiles, proxies
+from .. import look, __version__, appview, db, engines, extensions, fp, live, paths, profiles, proxies, updater
 from .. import proxy_rotate as pr
 from ..cookies import CookieError
 from ..engines import EngineError
@@ -77,14 +77,14 @@ def _ctx(request: Request, active: str, **kw) -> dict:
            ("ext", "ext", "Tiện ích", "/extensions", 0, []),
            ("auto", "flow", "Tự động", "/flows", 0, [("flows", "flow", "Quy trình", "/flows", 0), ("tasks", "task", "Nhiệm vụ", "/tasks", 0),
                                                      ("sync", "mirror", "Đồng bộ thao tác", "/sync", c["running"] or 0)]),
-           ("settings", "gear", "Cài đặt", "/settings", 0, [(f"set-{k}", ic, v, f"/settings?tab={k}", 0) for k, v, ic in SET_TABS[:-1]]
-            + [("logs", "log", "Nhật ký", "/logs", 0), ("set-about", "info", "Thông tin", "/settings?tab=about", 0)])]
+           ("settings", "gear", "Cài đặt", "/settings?tab=about" if updater.available() else "/settings", 1 if updater.available() else 0, [(f"set-{k}", ic, v, f"/settings?tab={k}", 0) for k, v, ic in SET_TABS[:-1]]
+            + [("logs", "log", "Nhật ký", "/logs", 0), ("set-about", "info", "Thông tin", "/settings?tab=about", 1 if updater.available() else 0)])]
     if kw.get("main_b") and appview.available():      # trang của 1 hồ sơ: dòng của nó ở danh sách sáng lên, không phải mục Hồ sơ
         active = ""
     if active == "settings":
         active = "set-" + str(kw.get("tab") or "chung")
     api = db.get("api", {"enabled": True})
-    return {"request": request, "active": active, "nav": nav,
+    return {"request": request, "active": active, "nav": nav, "up_note": updater.pop_note(),
             "rev": db.rev(), "version": __version__, "css_v": CSS_V, "api_on": api.get("enabled", True),
             "api_url": f"127.0.0.1:{PORT}", "dock": ui_routes.running_rows(), "px_bad": ui_routes.bad_proxies(), "previews": live.previews_on(),
             "in_app": appview.available(), "open_in": db.get("open_in", "app"), **kw}
@@ -910,7 +910,27 @@ def create_app() -> FastAPI:
                {"key": "chrome", "name": "Chrome gốc (Google Chrome trên máy)", "ok": engines.get("chrome").installed(),
                 "ver": engines.get("chrome").version(), "state": None}]
         return render(request, "settings.html", "settings", title="Cài đặt", tab=tab, eng=eng,
-                      api=db.get("api", {"enabled": True, "key": ""}), port=PORT, data_dir=str(paths.DATA), **backup_routes.ctx())
+                      api=db.get("api", {"enabled": True, "key": ""}), port=PORT, data_dir=str(paths.DATA), **backup_routes.ctx(), **update_ctx())
+
+    def update_ctx():
+        return {"up": dict(updater.job), "up_on": updater.installed(), "up_open": len(profiles.running_ids()) if updater.available() else 0}
+
+    @app.get("/update", response_class=HTMLResponse)
+    def update_box(request: Request):
+        return tpl.TemplateResponse(request, "_update.html", {"version": __version__, **update_ctx()})
+
+    @app.post("/update/check", response_class=HTMLResponse)
+    def update_check(request: Request):
+        updater.check()
+        return update_box(request)
+
+    @app.post("/update/start", response_class=HTMLResponse)
+    def update_start(request: Request):
+        try:
+            updater.start()
+        except updater.UpdateError as e:
+            return fail(str(e))
+        return update_box(request)
 
     @app.post("/settings/engine/{key}/install")
     def engine_install(key: str):

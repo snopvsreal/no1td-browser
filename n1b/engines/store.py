@@ -26,7 +26,7 @@ def assets(rel: dict) -> dict:
     return {a["name"]: a for a in rel.get("assets", [])}
 
 
-def fetch(asset: dict, dest: Path) -> Path:
+def fetch(asset: dict, dest: Path, step=None) -> Path:
     import hashlib
     import httpx
     digest = str(asset.get("digest") or "")
@@ -34,7 +34,7 @@ def fetch(asset: dict, dest: Path) -> Path:
         raise EngineError(f"{asset.get('name')}: không có mã SHA256 — không dùng")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
-    h = hashlib.sha256()
+    h, n = hashlib.sha256(), 0
     try:
         with httpx.stream("GET", asset["browser_download_url"], follow_redirects=True,
                           timeout=httpx.Timeout(60, connect=15)) as r:
@@ -43,6 +43,9 @@ def fetch(asset: dict, dest: Path) -> Path:
                 for chunk in r.iter_bytes(1 << 20):
                     f.write(chunk)
                     h.update(chunk)
+                    n += len(chunk)
+                    if step:
+                        step(n)
         if h.hexdigest() != digest[7:].lower():
             raise EngineError(f"{asset.get('name')}: SHA256 không khớp — không dùng")
         os.replace(tmp, dest)

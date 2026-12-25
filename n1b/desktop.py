@@ -118,13 +118,14 @@ def main() -> None:
         global _mutex
         _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\no1tdBrowser-app")
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-    from . import backup, profiles, rpa
+    from . import backup, profiles, rpa, updater
     threading.Thread(target=_serve, args=(PORT,), daemon=True, name="server").start()
     from .engines import chromium
     threading.Thread(target=chromium.named, daemon=True, name="named").start()      # tên + trang chủ của nhân (1 lần)
     rpa.scheduler()
     backup.scheduler()
     profiles.watch_proxies()
+    updater.watch()
     w, h = 1440, 880
     try:
         s = webview.screens[0]
@@ -136,6 +137,7 @@ def main() -> None:
                                 min_size=(960, 600), background_color="#f2f3f1", frameless=True, easy_drag=False,
                                 text_select=True, js_api=api)
     api._window = win
+    updater.quitter = win.destroy
 
     def closing():
         if backup.job.get("state") == "running" and not win.create_confirmation_dialog("Thoát no1tdBrowser", "Đang sao lưu hoặc khôi phục. Dừng lại và thoát?"):

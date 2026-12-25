@@ -59,6 +59,7 @@
   {% include "_dock.html" %}
 </div>
 <div id="toasts" popover="manual" role="status" aria-live="polite" hx-preserve></div>
+{% if up_note %}<i hidden id="up-note" data-msg="{{ up_note.msg }}"{% if up_note.err %} data-err="1"{% endif %}></i>{% endif %}
 <dialog class="dlg sm" id="ask" aria-labelledby="ask-h">
   <div class="dlg-h"><h2 id="ask-h"></h2></div>
   <div class="dlg-b"><p></p></div>

@@ -28,6 +28,8 @@
   /* hộp thoại nằm ở lớp trên cùng: đưa thông báo lên theo */
   function lift() { var b = $("#toasts"); if (b && b.showPopover) { try { if (b.matches(":popover-open")) b.hidePopover(); b.showPopover(); } catch (e) { /* cũ */ } } }
   window.n1bToast = toast;
+  function upNote() { var n = $("#up-note"); if (n) { n.remove(); toast(n.dataset.msg, !!n.dataset.err); } }
+  D.addEventListener("DOMContentLoaded", upNote); D.addEventListener("htmx:afterSettle", upNote);
   addEventListener("pagehide", function () { if (toast.last && Date.now() - toast.last.at < 900) sessionStorage.setItem("n1b-toast", JSON.stringify(toast.last)); });
   var val = function (e) { return e.detail && e.detail.value !== undefined ? e.detail.value : e.detail; };
   var undoNext = null;

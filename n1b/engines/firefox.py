@@ -523,6 +523,8 @@ def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless
                    "browser.startup.blankWindow": False, "browser.startup.preXulSkeletonUI": False,
                    # khung trong app che 2 thanh của Firefox theo chiều cao cố định (fox_view.BAR)
                    "browser.toolbars.bookmarks.visibility": "never", "browser.uidensity": 0, "browser.tabs.inTitlebar": 1,
+                   # Firefox tự tạo lối tắt "duyệt web riêng tư" trong Start Menu: báo là đã tạo rồi
+                   "browser.privacySegmentation.createdShortcut": True,
                    "browser.link.open_newwindow": 3, "browser.link.open_newwindow.restriction": 0}
     for k, names in {"perm_notif": ("desktop-notification",), "perm_cam": ("camera",), "perm_mic": ("microphone",)}.items():
         if s[k] != "ask":

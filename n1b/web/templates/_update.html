@@ -1,0 +1,7 @@
+<div class="row" id="up"{% if up.state in ('checking', 'down', 'apply') %} hx-get="/update" hx-trigger="every 1s [!document.hidden]" hx-swap="outerHTML"{% endif %}><span class="lb">Phiên bản</span><div class="ctl" role="status">
+{% if up.state == 'down' %}<span><i class="spin"></i> Đang tải bản {{ up.new }}{% if up.total %} · {{ (up.done * 100 / up.total)|int }}%{% endif %}</span>
+{% elif up.state == 'apply' %}<span><i class="spin"></i> Đang cài bản {{ up.new }}, app sẽ tự mở lại</span>
+{% else %}<b>{{ version }}</b>
+{% if up.state == 'error' %}<span class="err-t">{{ up.msg }}</span>{% elif up.state == 'checking' %}<span><i class="spin"></i> Đang kiểm tra</span>{% elif up_on and up.new %}<span>Có bản {{ up.new }}</span>{% elif up_on and up.at %}<span class="muted">Mới nhất</span>{% elif not up_on %}<span class="muted">Chạy từ mã nguồn</span>{% endif %}
+{% if up_on and up.state != 'checking' %}{% if up.new %}<button class="btn sm pri" type="button" hx-post="/update/start" hx-target="#up" hx-swap="outerHTML" hx-confirm="{% if up_open %}Đóng {{ up_open }} hồ sơ đang mở và cập nhật lên {{ up.new }}?{% else %}Đóng app để cập nhật lên {{ up.new }}? App tự mở lại khi xong.{% endif %}" data-ok="Cập nhật">Cập nhật</button>{% else %}<button class="btn sm" type="button" hx-post="/update/check" hx-target="#up" hx-swap="outerHTML">Kiểm tra bản mới</button>{% endif %}{% endif %}
+{% endif %}</div></div>

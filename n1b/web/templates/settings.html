@@ -74,7 +74,8 @@ X-API-Key: (key ở trên){% endif %}</pre>
       {% for t, ks in [('Tìm hồ sơ, trang, lệnh', ['Ctrl', 'K']), ('Lọc trong trang', ['/']), ('Tạo hồ sơ', ['N']), ('Lên, xuống trong danh sách', ['↑', '↓']), ('Mở hồ sơ hoặc tới cửa sổ', ['Enter']), ('Xem chi tiết', ['I']), ('Chọn hồ sơ', ['Space']), ('Chọn một dải', ['Shift', 'Bấm']), ('Lưu', ['Ctrl', 'S']), ('Đóng, bỏ chọn', ['Esc']), ('Menu của hồ sơ', ['Chuột phải']), ('Phím tắt', ['?'])] %}<div>{{ t }}<span>{% for k in ks %}<kbd>{{ k }}</kbd>{% endfor %}</span></div>{% endfor %}
     </div>
   {% else %}
-    <h2>no1tdBrowser {{ version }}</h2>
+    <h2>no1tdBrowser</h2>
+    {% include "_update.html" %}
     <div class="row"><span class="lb">no1tdChromium</span><div class="ctl">Dựa trên nhân ShardX (điều khoản của ProxyShard), Chromium (BSD), SDK (MIT)</div></div>
     <div class="row"><span class="lb">no1tdFox</span><div class="ctl">Dựa trên Camoucat, Firefox (MPL-2.0), camoucore (MIT)</div></div>
     <div class="row"><span class="lb">Giao diện</span><div class="ctl">Be Vietnam Pro (OFL), htmx (BSD)</div></div>
