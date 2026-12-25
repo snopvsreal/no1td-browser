@@ -354,6 +354,7 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
                 r = await cdp.send("Target.attachToTarget", {"targetId": tid, "flatten": True}, reply=True)
                 sid = r["sessionId"]
                 st.update(sid=sid, tid=tid)
+                await say(t="loading", on=False)            # trang trước có thể đang tải dở
                 ok = await pin()
                 await cdp.send("Page.enable", sid=sid)
                 if ok and (st["want"] or {}).get("show"):    # tab mở nền: không giành chỗ tab đang xem
@@ -557,9 +558,10 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
                             native_ui.dialog(pane.hwnd, False)
                     elif meth in ("Browser.downloadWillBegin", "Browser.downloadProgress"):
                         await say(t="dl", d=_download(pid, meth, p))
-                    elif meth == "Page.frameStartedLoading" and sid == st["sid"]:
+                    elif meth == "Page.frameStartedLoading" and sid == st["sid"] and p.get("frameId") == st["tid"]:
+                        # chỉ khung chính (mã khung chính = mã trang): khung quảng cáo / video nhúng treo thì thanh tải chạy mãi
                         await say(t="loading", on=True)
-                    elif meth == "Page.frameStoppedLoading" and sid == st["sid"]:
+                    elif meth == "Page.frameStoppedLoading" and sid == st["sid"] and p.get("frameId") == st["tid"]:
                         await say(t="loading", on=False)
                         asyncio.create_task(state())
                     elif meth == "Target.targetCreated":

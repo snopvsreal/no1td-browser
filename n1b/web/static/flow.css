@@ -149,7 +149,7 @@ dialog.fx-nd { width: min(1480px, 96vw); max-width: none; height: min(860px, 92v
 .fx-pl { max-height: 300px; overflow: auto; border: 1px solid var(--line-strong); padding: 4px 0; } .fx-pl label { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 12px; cursor: pointer; } .fx-pl label:hover { background: var(--row-hover); }
 @media (max-width: 1180px) { .fx-name { width: 170px; } .fx-top .btn[data-fx=runmany] span { display: none; } .nd-b { grid-template-columns: minmax(0, .8fr) minmax(340px, 1.2fr) minmax(0, .8fr); } }
 @media (max-width: 860px) { .fx-mm { display: none; } .nd-b { grid-template-columns: 1fr; overflow: auto; } .nd-c { min-height: 280px; } .nd-c.p { order: -1; border: 0; } .fx-pal { position: absolute; right: 0; top: 0; bottom: 0; z-index: 12; } .fx-runs { width: 200px; } }
-@media (prefers-reduced-motion: reduce) { .fn.run .bx::after { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .fn.run .bx::after { animation-duration: 3s !important; } }
 
 /* ---------- ghi thao tác ---------- */
 .fx-run .btn { border-left: 0; } .fx-run .btn + .btn { border-left: 0; } .fx-run select { border-right: 1px solid var(--line-strong); }

@@ -525,7 +525,8 @@ pre.code { font: 400 12.5px/20px var(--mono); background: var(--sunken); border:
   #pane { width: 100%; } .ed-body, .set-body { padding: 12px; } .ed-tabs { overflow: auto; padding: 0 12px; } .ed-foot { padding: 0 12px; } .dock-r { display: none; }
   .btn.sm, .btn { min-height: 36px; } .selbar { overflow: auto; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; }
-  .spin, .btn.busy::after { animation-duration: 1.6s !important; } }
+  .spin, .btn.busy::after { animation-duration: 1.6s !important; }
+  .bv-addr.load::after { animation-duration: 2.4s !important; } }
 
 .tx b.err-t { color: var(--err-text); }
 .c-act > .btn:not(.icon):not(.ghost) { min-width: 68px; justify-content: center; }

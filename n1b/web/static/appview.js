@@ -311,7 +311,7 @@
   };
   const connect = (s, url) => {
     try { s.ws?.close(); } catch (e) {}
-    pxShut(s); setMsg(s, "Đang mở " + s.name + "…"); setTimeout(listDraw);
+    s.loading = false; pxShut(s); setMsg(s, "Đang mở " + s.name + "…"); setTimeout(listDraw);
     const ws = s.ws = new WebSocket("ws://" + location.host + "/appview/" + s.pid + "?target=" + s.target + (url ? "&url=" + encodeURIComponent(url) : "")); s.target = "";
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data); if (s.ws !== ws || s.gone) return;
@@ -319,7 +319,7 @@
       else if (m.t === "loading") { s.loading = m.on; render(); if (!m.on) findRun(s); }
       else if (m.t === "native") { s.nat = m.on; s.sig = ""; render(); natSoon(); listDraw(); setTimeout(listLoad, 2500); }
       else if (m.t === "status") { setMsg(s, m.msg && "Đang mở " + s.name + "…"); natSoon(); }
-      else if (m.t === "error") { s.nat = false; setMsg(s, m.msg, true, m.px); render(); layout(); listLoad(); }
+      else if (m.t === "error") { s.nat = s.loading = false; setMsg(s, m.msg, true, m.px); render(); layout(); listLoad(); }
       else if (m.t === "newtab") open(s.pid, s.name, { target: m.tid, bg: m.bg || s !== active() });
       else if (m.t === "raise") { if (!T.some(x => x.pid === s.pid && x.at > s.at)) activate(s); else open(s.pid, s.name); }
       else if (m.t === "detached") { s.gone = true; ws.close(); drop(s); if (m.msg) toast(m.msg); }
