@@ -1,7 +1,7 @@
 # no1tdBrowser
 
 Trình duyệt antidetect miễn phí, chạy trên máy: mỗi hồ sơ là 1 trình duyệt riêng với dấu vân tay, proxy, cookie riêng.
-2 nhân: **no1tdChromium** (Chromium 159, qua ShardX SDK) và **no1tdFirefox** (Camoucat 159).
+2 nhân: **no1tdChromium** (Chromium 159, qua ShardX SDK) và **no1tdFox** (Camoucat 159).
 
 ## Cài trên Windows
 
@@ -49,10 +49,15 @@ App mẫu để xem / sửa giao diện (dữ liệu giả, cổng 51400, không
 | Ảnh, màu hồ sơ | Ô nhận diện ở danh sách, thanh địa chỉ, bảng hồ sơ: số (mặc định), biểu tượng, 1–2 chữ / emoji hoặc ảnh, kèm 10 màu. Chuột phải vào hồ sơ ở cột trái, hoặc bấm ô đó ở trang thông tin; đặt màu hàng loạt, lọc theo màu. `look.py` (vẽ 1 chỗ: `look.html`), `look_icons.py` (Simple Icons, CC0), ảnh thu 96px trên giao diện, lưu bảng `avatars` nên đi theo sao lưu |
 | Khác | Ctrl K tìm hồ sơ / trang / lệnh, phím tắt (Cài đặt › Phím tắt), mật độ bảng, thùng rác 30 ngày, nhật ký tìm được, sáng / tối / theo Windows, xuất / nhập .xlsx / .csv |
 
+## Kho nhân
+
+Cả 2 nhân tải từ [no1tdBrowser-engine](https://github.com/snopvsreal/no1tdBrowser-engine) (`n1b/engines/store.py`), chọn theo tag:
+`no1tdchromium-…` (nhận cả `no1tdbrowser-…`, `shardx-…` cũ) và `no1tdfox-…`. no1tdFox nằm ở `data/firefox/no1tdFox`.
+
 ## Giấy phép thành phần
 
-- ShardX SDK (MIT). Nhân Chromium của ShardX là phần mềm đóng: **bản phát hành công khai tải nhân gốc qua SDK**, không
-  đóng gói bản nhân đã sửa khi chưa có văn bản cho phép của ShardX (Terms §4.2 / 4.3).
+- ShardX SDK (MIT). Nhân Chromium của ShardX là phần mềm đóng: **kho nhân chỉ đăng bản nguyên gốc**, không
+  phát hành bản nhân đã sửa khi chưa có văn bản cho phép của ShardX (Terms §4.2 / 4.3).
 - Camoucat (MPL-2.0) + camoucore (MIT). Không dùng thương hiệu Firefox cho tên sản phẩm.
 - Be Vietnam Pro (OFL), htmx (BSD).
 
@@ -69,9 +74,9 @@ App mẫu để xem / sửa giao diện (dữ liệu giả, cổng 51400, không
 
 - `n1b/appview.py` (mỗi tab 1 WebSocket), `native_pane.py` (ghim cửa sổ thật vào khung bên phải), `native_ui.py` (hộp xin quyền, hộp nhắc), `page_find.py`,
   `page_menu.py`, `web/static/appview.js|css`. Lõi lấy từ dytool. Không chèn gì vào trang web, trừ lúc người dùng mở tìm trong trang (thế giới riêng của CDP).
-- Tên nhân: **no1tdChromium** (ShardX) và **no1tdFirefox** (Camoucat); no1tdBrowser là tên app. Tên + trang chủ của Chromium ghi vào nhân đã cài bằng `engines/brand.py` (1 lần, luôn thay file mới); Firefox mở `home/home.html`. Sửa trang chủ: `scripts/make_home.py`, rồi tăng số `MARK_TEXT`.
+- Tên nhân: **no1tdChromium** (ShardX) và **no1tdFox** (Camoucat); no1tdBrowser là tên app. Tên + trang chủ của Chromium ghi vào nhân đã cài bằng `engines/brand.py` (1 lần, luôn thay file mới); Firefox mở `home/home.html`. Sửa trang chủ: `scripts/make_home.py`, rồi tăng số `MARK_TEXT`.
 - Lúc Firefox khởi động, `fox_guard.py` (tiến trình riêng) giấu cửa sổ từ lúc vừa tạo để không nháy màn hình / thanh tác vụ; `browser.startup.blankWindow` phải tắt, không thì cửa sổ hiện trước khi kịp giấu.
-- no1tdChromium và no1tdFirefox mở trong app. Chrome gốc (cố ý không mở cổng điều khiển) luôn mở cửa sổ riêng.
+- no1tdChromium và no1tdFox mở trong app. Chrome gốc (cố ý không mở cổng điều khiển) luôn mở cửa sổ riêng.
 - Firefox (`fox_view.py`): cũng là cửa sổ thật ghim vào khung, 2 thanh của Firefox nằm ngoài vùng hiện (`BAR`), app điều khiển qua Playwright ở luồng của phiên (`engines/firefox.py`: `call`, `subs`). Vài giây đầu Firefox tự kéo cửa sổ về cỡ trong dấu vân tay nên khung chờ nó đứng yên rồi mới hiện. Tab mới phải mở bằng `window.open` của một trang đang có: `new_page` mở hẳn cửa sổ khác.
 - Nút ba chấm (`dots` trong `appview.js`): tab, thu phóng, tìm, in, lưu trang, trang cài đặt / lịch sử / tiện ích của nhân, quyền và xoá dữ liệu của trang. Chuột phải vào tab: tải lại, nhân đôi, đóng các tab khác.
 - Đồng bộ thao tác, sắp xếp cửa sổ tự gọi `appview.detach()`. Quy trình đang chạy mà đóng tab cuối thì trình duyệt ra cửa sổ riêng, không tắt.
@@ -98,4 +103,4 @@ App mẫu để xem / sửa giao diện (dữ liệu giả, cổng 51400, không
 - Ô không mở được vì proxy: Đổi proxy (hộp nằm trong ô, không dùng `<dialog>` vì hộp thoại làm ẩn mọi trình duyệt), Mở lại, Kiểm tra proxy. Proxy mới nối thử được mới đổi.
 - Tự sao lưu lưu ngay từng thay đổi; mật khẩu đặt trong hộp riêng. Mẫu cài đặt áp ngay trên form (`data-preset`), không đụng tên, số lượng, proxy, ghi chú đang gõ.
 - Tìm kiếm bỏ dấu bằng hàm SQL `fold` (`db.like`). Số dưới 4 chữ số không khớp IP / cổng.
-- WebRTC: `NO_WEBRTC` trong `fp.py` ghi kiểu nhân không làm được. no1tdChromium không có "Thực", no1tdFirefox không có "Chỉ TCP".
+- WebRTC: `NO_WEBRTC` trong `fp.py` ghi kiểu nhân không làm được. no1tdChromium không có "Thực", no1tdFox không có "Chỉ TCP".

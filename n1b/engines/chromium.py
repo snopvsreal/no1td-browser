@@ -13,15 +13,14 @@ from pathlib import Path
 
 from .. import paths
 from ..fp import OS_VER, merged, urls, words
-from . import EngineError, Session
+from . import EngineError, Session, store
 
 NAME = "chromium"
 LABEL = "no1tdChromium"
 OS_MAP = {"windows": "Windows", "macos": "macOS", "linux": "Linux", "android": "Android"}
 CAPS = {"webrtc": ("off", "replace", "tcp"), "noise": ("canvas", "webgl", "audio", "client_rects", "fonts", "sensors"),
         "android": True, "webgl_pick": False}
-MIRROR_REPO = "snopvsreal/no1tdBrowser-engine"
-TAG_PREFIXES = ("no1tdbrowser-", "shardx-")
+TAG_PREFIXES = ("no1tdchromium-", "no1tdbrowser-", "shardx-")       # mới | cũ: bản đã đặt tên sẵn | cũ hơn
 
 _sdk = None
 _sdk_lock = threading.Lock()
@@ -60,46 +59,9 @@ def sdk():
 
 # ---------------- tải nhân: bản phát hành trên GitHub, bắt buộc khớp SHA256 ----------------
 
-def _assets() -> dict:
-    import httpx
-    r = httpx.get(f"https://api.github.com/repos/{MIRROR_REPO}/releases?per_page=30", follow_redirects=True,
-                  headers={"Accept": "application/vnd.github+json"}, timeout=httpx.Timeout(20, connect=10))
-    r.raise_for_status()
-    found = [x for x in r.json() for p in TAG_PREFIXES if str(x.get("tag_name", "")).startswith(p) and not x.get("draft")]
-    if not found:
-        raise EngineError("Chưa có bản nhân trình duyệt nào để tải")
-    rel = max(found, key=lambda x: x.get("published_at") or "")
-    return {a["name"]: a for a in rel.get("assets", [])}
-
-
-def _fetch(asset: dict, dest: Path) -> Path:
-    import hashlib
-    import httpx
-    digest = str(asset.get("digest") or "")
-    if not digest.startswith("sha256:"):
-        raise EngineError(f"{asset.get('name')}: không có mã SHA256 — không dùng")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".part")
-    h = hashlib.sha256()
-    try:
-        with httpx.stream("GET", asset["browser_download_url"], follow_redirects=True,
-                          timeout=httpx.Timeout(60, connect=15)) as r:
-            r.raise_for_status()
-            with tmp.open("wb") as f:
-                for chunk in r.iter_bytes(1 << 16):
-                    f.write(chunk)
-                    h.update(chunk)
-        if h.hexdigest() != digest[7:].lower():
-            raise EngineError(f"{asset.get('name')}: SHA256 không khớp — không dùng")
-        os.replace(tmp, dest)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return dest
-
-
 def _name(assets: dict, key: str) -> str:
-    new = key.replace("ShardX-", "no1tdBrowser-", 1)
-    return new if new in assets else key
+    names = [key.replace("ShardX-", p, 1) for p in ("no1tdChromium-", "no1tdBrowser-")]
+    return next((n for n in names if n in assets), key)
 
 
 def _use_mirror(rt) -> None:
@@ -109,7 +71,7 @@ def _use_mirror(rt) -> None:
 
     def assets() -> dict:
         if "a" not in state:
-            state["a"] = _assets()
+            state["a"] = store.assets(store.latest(*TAG_PREFIXES))
         return state["a"]
 
     def fetch_manifest() -> dict:
@@ -119,7 +81,7 @@ def _use_mirror(rt) -> None:
             a = assets().get("runtime.json")
             if not a:
                 return {}
-            p = _fetch(a, rt.root / ".mirror-runtime.json")
+            p = store.fetch(a, rt.root / ".mirror-runtime.json")
             state["m"] = json.loads(p.read_text("utf-8"))
             p.unlink(missing_ok=True)
             return state["m"]
@@ -132,7 +94,7 @@ def _use_mirror(rt) -> None:
         a = assets().get(_name(assets(), arch.key))
         if not a:
             raise EngineError(f"Bản phát hành thiếu {arch.key}")
-        tmp = _fetch(a, dest / f".{arch.key}.tmp")
+        tmp = store.fetch(a, dest / f".{arch.key}.tmp")
         return tmp, ((state.get("m") or {}).get("archives") or {}).get(arch.key, "")
 
     def install_fingerprints() -> None:
@@ -142,7 +104,7 @@ def _use_mirror(rt) -> None:
             raise EngineError("Bản phát hành thiếu thư viện dấu vân tay")
         staging = rt.fingerprints_dir / ".staging"
         shutil.rmtree(staging, ignore_errors=True)
-        tmp = _fetch(a, staging / "bundle.zip")
+        tmp = store.fetch(a, staging / "bundle.zip")
         with zipfile.ZipFile(tmp) as z:
             z.extractall(staging)
         src = staging / FINGERPRINTS_TOP_DIR

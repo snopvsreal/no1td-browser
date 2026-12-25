@@ -36,7 +36,7 @@
         <td><label class="sw"><input type="checkbox" hx-post="/extensions/{{ e.id }}/toggle" hx-swap="none"{% if e.enabled %} checked{% endif %} aria-label="Bật {{ e.name }}"><i></i></label></td>
         <td><div class="tx"><b>{{ e.name }}</b><small>{{ e.id }}</small></div></td>
         <td>{{ e.version }}</td>
-        <td class="c-tags">{{ 'no1tdFirefox' if e.firefox else 'no1tdChromium' }}</td>
+        <td class="c-tags">{{ 'no1tdFox' if e.firefox else 'no1tdChromium' }}</td>
         <td class="c-notes muted">{{ 'Web Store' if e.source == 'store' else ('Thư mục' if e.source.startswith('folder:') else 'File') }}</td>
         <td class="c-act">
           {% if e.source == 'store' or e.source.startswith('folder:') %}<button class="btn sm ghost" hx-post="/extensions/{{ e.id }}/update" hx-swap="none">Cập nhật</button>{% endif %}

@@ -9,7 +9,7 @@ OS_CHOICES = {          # khoá -> (tên hiện, nhân hỗ trợ)
     "android": ("Android", ("chromium",)),
 }
 
-ENGINES = {"chromium": "no1tdChromium", "firefox": "no1tdFirefox", "chrome": "Chrome gốc"}
+ENGINES = {"chromium": "no1tdChromium", "firefox": "no1tdFox", "chrome": "Chrome gốc"}
 
 WEBRTC = {"off": "Vô hiệu hoá", "replace": "Thay bằng IP proxy", "tcp": "Chỉ TCP", "real": "Thực"}
 NO_WEBRTC = {"firefox": "tcp", "chromium": "real"}         # kiểu mà nhân đó không làm được
@@ -148,7 +148,7 @@ def warnings(engine: str, os_key: str, settings: dict, host: dict | None = None)
     if s["open_mode"] == "last" and engine == "chromium" and urls(s):
         out.append("Đang mở lại tab lần trước, trang khởi động không dùng")
     if engine == "firefox" and "canvas" in s["noise"]:
-        out.append("Nhiễu Canvas của no1tdFirefox đổi mỗi lần mở")
+        out.append("Nhiễu Canvas của no1tdFox đổi mỗi lần mở")
     if "Basic Render" in str(h.get("gpu")) and not s["webgl_pick"]:
         out.append("Mẫu máy này không có card đồ hoạ thật, nên chọn card khác hoặc Tạo mới")
     bad = [a.split("=")[0] for a in s["args"].split() if a.lower().startswith(("--user-agent", "--lang", "--window-size", "--force-device-scale-factor", "--proxy"))]

@@ -1,13 +1,15 @@
 """Tên no1tdChromium + trang chủ cho nhân Chromium vừa cài (cửa sổ, menu, thanh tác vụ, Task Manager).
 
-Nhân gốc là ShardX (ProxyShard/ShardBrowser, MIT); bản tải về đã đặt sẵn tên no1tdBrowser và trang chủ cũ ở chrome://no1td.
+Nhân gốc là ShardX (ProxyShard/ShardBrowser, phần mềm đóng): kho nhân đăng bản nguyên gốc, tên đặt ở máy người dùng. Bản cũ hơn
+trong kho đã đặt sẵn tên no1tdBrowser và trang chủ ở chrome://no1td.
 Chỉ đổi CHỮ: `locales/*.pak`, thông tin phiên bản của `chrome.exe`, và trang HTML của chrome://no1td nằm nguyên văn trong
-`chrome.dll` -> `home/home.html` (đệm dấu cách cho đúng độ dài cũ). Không nhận ra đúng chỗ thì giữ nguyên phần đó.
+`chrome.dll` -> `home/home.html` (đệm dấu cách cho đúng độ dài cũ), và địa chỉ chrome://shardx -> chrome://no1td. Không nhận ra đúng chỗ thì giữ nguyên phần đó.
 Luôn ghi file mới rồi thay (nhân có thể dùng chung file bằng liên kết cứng với bản khác). Nhân đang chạy thì file bị khoá:
 bỏ qua, lần mở app sau làm tiếp. Nhân mới thay cả thư mục -> dấu MARK mất theo -> làm lại."""
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 import threading
@@ -17,6 +19,8 @@ OLD, NAME = ("ShardX", "no1tdBrowser"), "no1tdChromium"
 MARK, MARK_TEXT = ".n1b-brand", f"{NAME} 1"         # tăng số khi đổi trang chủ / cách đặt tên
 HOME_FILE = Path(__file__).resolve().parents[1] / "home" / "home.html"
 HOME_MARK = b"<!--no1td-->"
+HOME_URL = "chrome://no1td/"
+_OLD_URL, _OLD_HOST = b"chrome://shardx/", b"shardx"
 _lock = threading.Lock()
 _tried = False
 
@@ -148,23 +152,95 @@ def find_start_page(b) -> tuple[int, int] | None:
     return start, end
 
 
+def _sections(b) -> dict[str, tuple[int, int, int]]:
+    """{tên: (địa chỉ khi nạp, cỡ trong file, vị trí trong file)} của file .dll 64 bit."""
+    pe = struct.unpack_from("<I", b, 0x3C)[0]
+    n, opt = struct.unpack_from("<H", b, pe + 6)[0], struct.unpack_from("<H", b, pe + 20)[0]
+    out = {}
+    for i in range(n):
+        o = pe + 24 + opt + 40 * i
+        _, va, size, at = struct.unpack_from("<IIII", b, o + 8)
+        out[bytes(b[o:o + 8]).rstrip(b"\0").decode("latin1")] = (va, size, at)
+    return out
+
+
+def address_edits(b) -> list[tuple[int, bytes]]:
+    """Các chỗ sửa để trang chủ nằm ở chrome://no1td thay chrome://shardx. Tên mới ngắn hơn 1 chữ nên ngoài chữ còn phải
+    sửa độ dài ghi trong mã lệnh; mọi chỗ dùng 2 chuỗi đó phải đúng dạng đã biết, lạ 1 chỗ là ValueError -> không sửa gì."""
+    tva, tsize, tat = _sections(b)[".text"]
+    rva_at, rsize, rat = _sections(b)[".rdata"]
+
+    def text_at(pat: bytes) -> int:
+        i = b.find(b"\0" + pat + b"\0", rat, rat + rsize)
+        if i < 0 or b.find(b"\0" + pat + b"\0", i + 1, rat + rsize) >= 0:
+            raise ValueError(f"không thấy đúng 1 chuỗi {pat.decode()}")
+        return i + 1
+    url, host = text_at(_OLD_URL), text_at(_OLD_HOST)
+    want = {url - rat + rva_at: "url", host - rat + rva_at: "host"}
+    refs: dict[str, list[int]] = {"url": [], "host": []}
+    for m in re.compile(rb"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]").finditer(b, tat, tat + tsize - 8):
+        i = m.start()
+        k = want.get(i - tat + tva + 7 + int.from_bytes(b[i + 3:i + 7], "little", signed=True))
+        if k:
+            refs[k].append(i)
+    edits = [(url, HOME_URL.encode() + b"\0"), (host, b"no1td\0")]
+    # lea rax,[url]; lea r,[rsp+x]; mov [r],rax; mov qword [r+8],16  -> 15
+    for i in refs["url"]:
+        m = re.compile(rb"\x48\x8d\x05....\x48\x8d.\x24.\x48\x89.\x48\xc7.\x08\x10\x00\x00\x00", re.S).match(b, i)
+        if not m:
+            raise ValueError("chỗ dùng địa chỉ trang chủ có dạng lạ")
+        edits.append((m.end() - 4, b"\x0f"))
+    cfg = src = 0
+    for i in refs["host"]:
+        # đăng ký trang: {"chrome", "shardx"} dùng chung thanh ghi r12 = 6 cho cả 2 độ dài. Viết lại đúng 30 byte đó: độ
+        # dài tên ghi thẳng số 5, bù chỗ bằng "lea rbx,[rdi+16]" (cùng địa chỉ, lệnh ngắn hơn)
+        m = re.compile(rb"\x48\x8d\x05....(\x48\x89\x03\x4c\x89\x63\x08\x4c\x89\x3f\x4c\x89\x67\x08"
+                       rb"(\x48\x8d\xbc\x24(....))\x48\x8d\x9c\x24(....))", re.S).match(b, i)
+        if m and int.from_bytes(m[4], "little") == int.from_bytes(m[3], "little") + 16:
+            edits.append((m.start(1), b"\x48\x89\x03\x48\xc7\x43\x08\x05\0\0\0\x4c\x89\x3f\x4c\x89\x67\x08" + m[2]
+                          + b"\x48\x8d\x5f\x10"))
+            cfg += 1
+            continue
+        # nguồn dữ liệu của trang: std::string dựng ngay trong lệnh — byte độ dài 6, "shar", "dx"
+        m = re.compile(rb"\xc6\x41\x17(\x06)\x48\x8d\x05.{20,60}?\x66\x41\xc7\x46\x04(dx)\x41\xc7\x06(shar)\x41\xc6\x46\x06\x00",
+                       re.S).match(b, i - 4)
+        if not m:
+            raise ValueError("chỗ đăng ký trang chủ có dạng lạ")
+        edits += [(m.start(1), b"\x05"), (m.start(2), b"d\0"), (m.start(3), b"no1t")]
+        src += 1
+    if not refs["url"] or (cfg, src) != (1, 1):
+        raise ValueError(f"số chỗ dùng khác dự kiến: {len(refs['url'])} / {cfg} / {src}")
+    return edits
+
+
+def has_new_address(b) -> bool:
+    return b.find(b"\0" + HOME_URL.encode() + b"\0") >= 0
+
+
 def _home(path: Path) -> None:
     import mmap
     import shutil
-    page = HOME_FILE.read_bytes().strip()
+    page, edits = HOME_FILE.read_bytes().strip(), []
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
         at = find_start_page(m)
         if not at or len(page) > at[1] - at[0]:
             print("Trang chủ: không thấy chỗ của trang cũ (hoặc trang mới dài quá) — giữ trang cũ", flush=True)
-            return
-        if m[at[0]:at[1]].rstrip() == page:
-            return
+        elif m[at[0]:at[1]].rstrip() != page:
+            edits.append((at[0], page.ljust(at[1] - at[0], b" ")))
+        if not has_new_address(m):              # nhân nguyên gốc: chrome://shardx -> chrome://no1td
+            try:
+                edits += address_edits(m)
+            except (ValueError, KeyError, struct.error) as e:
+                print(f"Trang chủ: giữ địa chỉ chrome://shardx ({e})", flush=True)
+    if not edits:
+        return
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         shutil.copy2(path, tmp)
         with tmp.open("r+b") as f:
-            f.seek(at[0])
-            f.write(page.ljust(at[1] - at[0], b" "))
+            for off, new in edits:
+                f.seek(off)
+                f.write(new)
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)

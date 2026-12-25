@@ -1,4 +1,4 @@
-"""Nhân no1tdFirefox = Camoucat (github.com/daijro/camoucat, MPL-2.0; driver camoucore MIT). Hồ sơ = PROFILES/<id>/ với
+"""Nhân no1tdFox = Camoucat đổi tên (github.com/daijro/camoucat, MPL-2.0; driver camoucore MIT), tải từ kho nhân (store.py). Hồ sơ = PROFILES/<id>/ với
 fingerprint.json (dấu vân tay Firefox sinh 1 lần bằng fpgen lúc tạo -> lần mở nào cũng giống nhau) + ud/ (dữ liệu
 Firefox: cookie, lịch sử). Mỗi trình duyệt chạy trong 1 luồng riêng (Playwright sync API gắn với luồng tạo ra nó).
 Cài nhân, GeoIP: vào data/firefox (mặc định camoucat để ở AppData — máy người dùng chặn exe trong AppData)."""
@@ -20,10 +20,12 @@ from pathlib import Path
 
 from .. import paths
 from ..fp import merged, urls, words
-from . import EngineError, Session
+from . import EngineError, Session, store
 
 NAME = "firefox"
-LABEL = "no1tdFirefox"
+LABEL = "no1tdFox"
+TAG_PREFIX, ASSET = "no1tdfox-", "no1tdFox-Windows-x86_64.zip"
+TREE = paths.FIREFOX_DIR / "no1tdFox"                              # nhân đang dùng
 HOME = (paths.ROOT / "n1b" / "home" / "home.html").as_uri()        # trang chủ, cùng kiểu với chrome://no1td
 BLANK = ("", "about:blank", HOME)
 OS_MAP = {"windows": "windows", "macos": "macos", "linux": "linux"}
@@ -44,10 +46,12 @@ def redirect() -> None:
 
 
 def _exe() -> Path | None:
-    for p in (paths.FIREFOX_DIR / "cache").rglob("camoucat.exe"):
-        return p
-    for p in (paths.FIREFOX_DIR / "cache").rglob("camoufox.exe"):
-        return p
+    exe = TREE / "camoucat.exe"
+    if exe.exists():
+        return exe
+    for name in ("camoucat.exe", "camoufox.exe"):       # nhân tải bằng app 0.1.1 trở về trước: vẫn dùng tới lần cập nhật
+        for p in (paths.FIREFOX_DIR / "cache").rglob(name):
+            return p
     return None
 
 
@@ -55,27 +59,82 @@ def installed() -> bool:
     return _exe() is not None
 
 
+def _tag() -> str:
+    try:
+        return str(json.loads((TREE / "version.json").read_text("utf-8")).get("tag", ""))
+    except (OSError, ValueError):
+        return ""
+
+
 def install() -> None:
-    """Tải nhân Firefox + GeoIP + mô hình dấu vân tay (tiến trình riêng: lệnh fetch của camoucat)."""
-    code = "from n1b.engines import firefox as f; f.redirect(); import sys; sys.argv=['camoucat','fetch']; " \
-           "from camoucat.__main__ import cli; cli()"
+    """Tải lần đầu hoặc cập nhật từ kho nhân. Bản đang có giữ nguyên tới khi bản mới giải nén xong."""
+    rel = store.latest(TAG_PREFIX)
+    tag = str(rel["tag_name"])
+    if _tag() != tag:
+        _install_tree(rel, tag)
+    _extras()
+
+
+def _install_tree(rel: dict, tag: str) -> None:
+    import shutil
+    import zipfile
+    a = store.assets(rel).get(ASSET)
+    if not a:
+        raise EngineError(f"Bản phát hành {tag} thiếu {ASSET}")
+    base = paths.FIREFOX_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    new, old, pack = base / "no1tdFox.moi", base / "no1tdFox.cu", base / "no1tdFox.zip"
+    for d in (new, old):                    # dở dang từ lần trước
+        shutil.rmtree(d, ignore_errors=True)
+    need = int(a.get("size") or 0) * 3      # file zip + phần giải nén (~1,5 lần)
+    if shutil.disk_usage(base).free < need:
+        raise EngineError(f"Ổ đĩa cần trống ít nhất {need / 1e9:.0f} GB để tải no1tdFox")
+    try:
+        store.fetch(a, pack)
+        with zipfile.ZipFile(pack) as z:
+            z.extractall(new)
+        if not all((new / x).exists() for x in ("camoucat.exe", "application.ini", "properties.json", "xul.dll")):
+            raise EngineError("File no1tdFox tải về thiếu thành phần")
+        ver, _, build = tag.removeprefix(TAG_PREFIX).partition("-")
+        (new / "version.json").write_text(json.dumps({"version": ver, "build": build, "tag": tag}), "utf-8")
+        try:
+            if TREE.exists():
+                TREE.rename(old)
+            new.rename(TREE)
+        except OSError as e:
+            if old.exists() and not TREE.exists():
+                old.rename(TREE)
+            raise EngineError("Không thay được no1tdFox đang có. Đóng hết hồ sơ no1tdFox rồi thử lại") from e
+    finally:
+        pack.unlink(missing_ok=True)
+        shutil.rmtree(new, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    shutil.rmtree(base / "cache" / "camoucat" / "browsers", ignore_errors=True)     # nhân Camoucat của app cũ (~2,5 GB)
+
+
+def _extras() -> None:
+    """GeoIP (múi giờ, ngôn ngữ theo IP) + mô hình dấu vân tay. Tiến trình riêng: camoucore in tiến độ ra màn hình."""
+    code = ("from n1b.engines import firefox as f; f.redirect()\n"
+            "from camoucore.geolocation import download_mmdb, needs_update\n"
+            "from camoucore.fpgen_model import ensure_fpgen_model\n"
+            "if needs_update(): download_mmdb()\n"
+            "ensure_fpgen_model()")
     r = subprocess.run([sys.executable, "-c", code], cwd=str(paths.ROOT), capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=3600)
-    if r.returncode != 0 or not installed():
+                       encoding="utf-8", errors="replace", timeout=1800)
+    if r.returncode != 0:
         tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
-        raise EngineError("Không tải được no1tdFirefox: " + " / ".join(tail))
+        raise EngineError("Đã có no1tdFox nhưng chưa tải được dữ liệu GeoIP: " + " / ".join(tail))
 
 
 def version() -> str:
     exe = _exe()
     if not exe:
         return ""
-    for f in (exe.parent / "version.json",):
-        try:
-            return str(json.loads(f.read_text("utf-8")).get("version", ""))
-        except (OSError, ValueError):
-            pass
-    return exe.parent.name
+    try:
+        v = json.loads((exe.parent / "version.json").read_text("utf-8"))
+        return "-".join(str(v[k]) for k in ("version", "build") if v.get(k))
+    except (OSError, ValueError):
+        return exe.parent.name
 
 
 # ---------------- hồ sơ ----------------
@@ -225,7 +284,7 @@ class FirefoxSession(Session):
     def call(self, fn, *a) -> Future:
         f: Future = Future()
         if self._closed.is_set():
-            f.set_exception(EngineError("no1tdFirefox đã đóng"))
+            f.set_exception(EngineError("no1tdFox đã đóng"))
         else:
             self._q.put((f, fn, a))
         return f
@@ -302,7 +361,7 @@ class FirefoxSession(Session):
                     return self._add(got.value)
                 except Exception:       # noqa: BLE001
                     continue
-            raise EngineError("no1tdFirefox không mở được tab mới")
+            raise EngineError("no1tdFox không mở được tab mới")
         finally:
             self._own = False
 
@@ -411,7 +470,7 @@ def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless
     s = merged(s)
     exe = _exe()
     if not exe:
-        raise EngineError("Chưa tải no1tdFirefox — vào Cài đặt › Nhân trình duyệt")
+        raise EngineError("Chưa tải no1tdFox — vào Cài đặt › Nhân trình duyệt")
     try:
         fp = json.loads(_fp_file(pid).read_text("utf-8"))
     except (OSError, ValueError) as e:
@@ -544,5 +603,5 @@ def launch(pid: str, s: dict, proxy: str | None, extensions: list[str], headless
     t.start()
     sess._ready.wait(180)
     if sess._err:
-        raise EngineError(f"Không mở được no1tdFirefox: {sess._err}")
+        raise EngineError(f"Không mở được no1tdFox: {sess._err}")
     return sess

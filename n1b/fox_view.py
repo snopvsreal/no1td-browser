@@ -185,7 +185,7 @@ def _open(pid: str, av) -> tuple[dict, object]:
             h = c.get(20)
             s = profiles.session(pid)
             if not h or not hasattr(s, "call"):
-                raise profiles.ProfileError("Không thấy cửa sổ no1tdFirefox của hồ sơ này")
+                raise profiles.ProfileError("Không thấy cửa sổ no1tdFox của hồ sơ này")
             e = av._wins[key] = {"pane": FoxPane(), "refs": 0}
             e["pane"].bind(h)
             for _ in range(60):                 # ghim xong mới thôi canh

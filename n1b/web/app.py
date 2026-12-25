@@ -905,7 +905,7 @@ def create_app() -> FastAPI:
         from . import backup_routes
         eng = [{"key": "chromium", "name": "no1tdChromium", "ok": chromium.installed(),
                 "ver": chromium.version(), "state": _install_state.get("chromium")},
-               {"key": "firefox", "name": "no1tdFirefox", "ok": firefox.installed(),
+               {"key": "firefox", "name": "no1tdFox", "ok": firefox.installed(),
                 "ver": firefox.version(), "state": _install_state.get("firefox")},
                {"key": "chrome", "name": "Chrome gốc (Google Chrome trên máy)", "ok": engines.get("chrome").installed(),
                 "ver": engines.get("chrome").version(), "state": None}]

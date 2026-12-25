@@ -8,7 +8,7 @@ Simple Icons: CC0
 
 Nhân trình duyệt KHÔNG nằm trong bộ cài, app tải khi bạn bấm Tải về:
 no1tdChromium: nhân của ShardX (ProxyShard), dùng theo điều khoản của ShardX. SDK shardx: MIT
-no1tdFirefox: Camoucat, MPL-2.0. Không liên quan tới Mozilla
+no1tdFox: Camoucat, MPL-2.0. Không liên quan tới Mozilla
 
 Thư viện Python
 annotated-doc 0.0.7: MIT

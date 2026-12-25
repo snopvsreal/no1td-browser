@@ -1,4 +1,4 @@
-"""no1tdBrowser — trình quản lý trình duyệt antidetect, 2 nhân: no1tdChromium (ShardX) và no1tdFirefox (Camoucat)."""
+"""no1tdBrowser — trình quản lý trình duyệt antidetect, 2 nhân: no1tdChromium (ShardX) và no1tdFox (Camoucat)."""
 
 __version__ = "0.1.1"
 APP_NAME = "no1tdBrowser"
