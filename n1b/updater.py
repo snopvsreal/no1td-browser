@@ -87,6 +87,7 @@ def watch() -> None:
 
     def run():
         time.sleep(15)
+        shutil.rmtree(paths.ROOT / "old-update", ignore_errors=True)       # ~300 MB: dọn ở nền, không làm chậm lúc mở app
         while True:
             check(quiet=True)
             time.sleep(EVERY)
@@ -110,8 +111,6 @@ def _last() -> None:
         f.unlink(missing_ok=True)
     for x in (*DIR.glob("*.exe"), *DIR.glob("*.part")):
         x.unlink(missing_ok=True)
-    if (paths.ROOT / "n1b").is_dir() and (paths.ROOT / "python").is_dir():
-        shutil.rmtree(paths.ROOT / "old-update", ignore_errors=True)
 
 
 def pop_note() -> dict | None:

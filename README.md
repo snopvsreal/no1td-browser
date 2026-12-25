@@ -7,6 +7,7 @@ Trình duyệt antidetect miễn phí, chạy trên máy: mỗi hồ sơ là 1 t
 
 1. Tải `no1tdBrowser-Setup-<bản>.exe` ở trang Releases rồi chạy. Không cần quyền quản trị; Windows có thể báo "không rõ nhà phát hành" vì file chưa có chữ ký số.
 2. Mở app, vào Cài đặt › Trình duyệt, tải nhân. Nhân không nằm trong bộ cài.
+3. Có bản mới thì Cài đặt › Thông tin hiện nút Cập nhật: app tự tải (khớp SHA256), đóng, cài đè, mở lại; lỗi thì trả về bản cũ. Bản 0.1.1 trở về trước phải tải bộ cài và cài đè 1 lần.
 
 App cài ở `C:\no1tdBrowser`, dữ liệu ở `C:\no1tdBrowser\data`. Gỡ cài giữ lại `data`. Chuyển hồ sơ từ máy khác: Sao lưu rồi Khôi phục.
 Bản cài và bản chạy từ mã nguồn dùng chung cổng 51325, không mở cùng lúc.
@@ -28,7 +29,7 @@ uv sync
 .venv\Scripts\python.exe -m n1b.cli open <mã>  # mở 1 hồ sơ (shortcut ngoài Desktop dùng lệnh này)
 ```
 
-Nhân tải ở Cài đặt › Trình duyệt (no1tdBrowser ~440 MB, Firefox ~2,5 GB + GeoIP 120 MB). Mọi dữ liệu ở `data\`
+Nhân tải ở Cài đặt › Trình duyệt (no1tdChromium ~210 MB, no1tdFox ~1,8 GB + GeoIP 120 MB). Mọi dữ liệu ở `data\`
 (không đưa lên git): hồ sơ, cookie, proxy, CSDL `app.db`.
 
 App mẫu để xem / sửa giao diện (dữ liệu giả, cổng 51400, không mở trình duyệt): `.venv\Scripts\python.exe scripts\demo.py`

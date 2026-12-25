@@ -63,6 +63,7 @@ class ApiError(Exception):
         self.msg, self.code, self.status = msg, code, status
 
 
+_install_state: dict[str, str] = {}         # nhân đang tải / lỗi
 SET_TABS = [("chung", "Giao diện", "sun"), ("engine", "Trình duyệt", "eng-chromium"), ("backup", "Sao lưu", "download"), ("api", "API và MCP", "api"),
             ("keys", "Phím tắt", "kbd"), ("about", "Thông tin", "info")]
 
@@ -897,7 +898,6 @@ def create_app() -> FastAPI:
 
     # ================= CÀI ĐẶT =================
 
-    _install_state: dict = {}
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, tab: str = "chung"):
