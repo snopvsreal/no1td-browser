@@ -1,6 +1,6 @@
 [project]
 name = "no1td-browser"
-version = "0.1.0"
+version = "0.1.1"
 description = "no1tdBrowser - trình quản lý trình duyệt antidetect (nhân no1tdBrowser + Firefox)"
 requires-python = ">=3.12,<3.13"
 dependencies = [

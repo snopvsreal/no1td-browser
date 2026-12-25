@@ -152,7 +152,8 @@ def main() -> None:
         return True
     win.events.closing += closing
     webview.settings["ALLOW_DOWNLOADS"] = True
-    webview.start(_frameless, (win, URL), private_mode=False, storage_path=str(paths.DATA / "webview"))
+    webview.start(_frameless, (win, URL), private_mode=False, storage_path=str(paths.DATA / "webview"),
+                  icon=str(paths.ROOT / "n1b/web/static/icon.ico"))         # không có thì taskbar hiện biểu tượng Python
 
 
 if __name__ == "__main__":

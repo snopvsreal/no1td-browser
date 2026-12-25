@@ -46,8 +46,8 @@ Type: filesandordirs; Name: "{app}\python"
 Source: "build\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\no1tdBrowser"; Filename: "{app}\no1tdBrowser.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\no1tdBrowser"; Filename: "{app}\no1tdBrowser.exe"; WorkingDir: "{app}"; Tasks: desktop
+Name: "{autoprograms}\no1tdBrowser"; Filename: "{app}\no1tdBrowser.exe"; WorkingDir: "{app}"; AppUserModelID: "no1td.browser"
+Name: "{autodesktop}\no1tdBrowser"; Filename: "{app}\no1tdBrowser.exe"; WorkingDir: "{app}"; AppUserModelID: "no1td.browser"; Tasks: desktop
 
 [Run]
 Filename: "{app}\no1tdBrowser.exe"; Description: "Mở no1tdBrowser"; Flags: postinstall nowait skipifsilent
