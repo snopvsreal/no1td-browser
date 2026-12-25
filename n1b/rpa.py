@@ -170,6 +170,7 @@ def run_one(flow: dict, pid: str, close_after: bool = False, task_id: str = "", 
     was_open = profiles.is_running(pid)
     msg, status, r = "", "ok", None
     try:
+        profiles._free(pid)                 # _live đã ghi ở trên: app khác xin mượn cùng lúc thì thấy quy trình này
         if p["engine"] not in ("chromium", "chrome"):
             raise RuntimeError("Quy trình chỉ chạy với nhân no1tdChromium hoặc Chrome gốc")
         if was_open and p["engine"] == "chrome" and not profiles.endpoint(pid):
@@ -210,7 +211,10 @@ def run_one(flow: dict, pid: str, close_after: bool = False, task_id: str = "", 
         if status == "error":
             db.log(f"Quy trình {flow['name']} · {p['name']}: {msg}", "error", pid)
         if close_after and not was_open:
-            profiles.close(pid)
+            try:
+                profiles.close(pid)
+            except profiles.ProfileBusy:        # app khác đang mượn: không phải của mình
+                pass
         for x in lv["rec"]:
             if x["status"] == "running":
                 x.update(status="stop", rev=time.time())

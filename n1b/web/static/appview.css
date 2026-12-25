@@ -57,6 +57,13 @@ html.in-app .bv-tabs { padding-right: 142px; }
 .bv-px .pxl { flex: 0 1 auto; min-height: 68px; } .bv-px .pxn { display: grid; gap: 10px; } .bv-px .pxn[hidden] { display: none; } .bv-px .pxn input[type=text] { width: 100%; }
 .bv-px .chk { height: 16px; padding: 0; border: 1.5px solid var(--t3); } .bv-px .chk:checked { border-color: var(--primary); background-color: var(--primary); }
 
+/* dải thông báo app khác gửi: đẩy trang xuống, không đè lên trang */
+.bv-notes { flex: none; max-height: 45%; overflow: auto; }
+.bv-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); background: var(--raised); color: var(--t1); }
+.bv-note.warn { background: var(--warn-tint); } .bv-note.ok { background: var(--ok-tint); } .bv-note.err { background: var(--err-tint); }
+.bvn-t { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; } .bvn-t small { margin-right: 8px; font-size: 12.5px; color: var(--t2); } .bvn-t b { font-weight: 600; } .bvn-t p { margin: 2px 0 0; color: var(--t2); white-space: pre-line; }
+.bvn-f { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
 .bv-card { position: absolute; z-index: 3; background: var(--raised); color: var(--t1); border: 1px solid var(--line-strong); }
 .bv-card p { margin: 0; overflow-wrap: anywhere; }
 .bvc-h { font-weight: 600; } .bvc-m { color: var(--t2); white-space: pre-line; max-height: 40vh; overflow: auto; }

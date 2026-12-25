@@ -26,6 +26,7 @@ python installer/build.py    # ra installer/out/no1tdBrowser-Setup-<bản>.exe
 uv sync
 .venv\Scripts\python.exe -m n1b.cli            # app desktop
 .venv\Scripts\python.exe -m n1b.cli serve      # chỉ máy chủ: http://127.0.0.1:51325
+.venv\Scripts\python.exe -m n1b.cli --an        # chạy ngầm, bấm biểu tượng app là hiện cửa sổ (bản cài: no1tdBrowser.exe --an)
 .venv\Scripts\python.exe -m n1b.cli open <mã>  # mở 1 hồ sơ (shortcut ngoài Desktop dùng lệnh này)
 ```
 
@@ -46,7 +47,7 @@ App mẫu để xem / sửa giao diện (dữ liệu giả, cổng 51400, không
 | Tiện ích | Thư viện chung: Chrome Web Store, .zip / .crx / .xpi, thư mục; bật / tắt; mỗi hồ sơ chọn riêng |
 | Đồng bộ thao tác | Sắp xếp cửa sổ (lưới / xếp tầng / chồng, chọn màn hình); chuột / phím / cuộn ở cửa sổ chính phát lại sang cửa sổ theo (hook Windows + CDP, không chèn script vào trang); gõ văn bản hàng loạt (giống nhau / mỗi cửa sổ 1 dòng / ngẫu nhiên, gõ như người); tab hàng loạt. Chỉ nhân Chromium |
 | Quy trình · Nhiệm vụ | Sơ đồ khối nối dây kiểu n8n (`n1b/flow/`, `static/flow.js`): 44 loại khối — trình duyệt, thao tác, chờ, lấy dữ liệu, rẽ nhánh / lặp / lỗi, Excel / CSV / API; biểu thức `{{ $json.gia | number }}` (không dùng eval); chạy thử, chạy tới khối / chạy riêng khối, ghim kết quả, chọn phần tử ngay trên trang, xem lại từng lần chạy, bản cũ; chạy song song nhiều hồ sơ, xuất / nhập .json, `POST /api/v1/flows/{id}/run`. Kết quả ghi ở `data\files`; nhiệm vụ 1 lần / hằng ngày / mỗi N phút |
-| API · MCP | REST `http://127.0.0.1:51325/api/v1` (tài liệu ở `/api/docs`), API key tuỳ chọn; MCP ở `/mcp` cho Claude / Cursor |
+| API · MCP | REST `http://127.0.0.1:51325/api/v1` (tài liệu ở `/api/docs`), API key tuỳ chọn; MCP ở `/mcp` cho Claude / Cursor. App khác **mượn hồ sơ** (`/profiles/{id}/acquire`, `/leases/{id}/renew`, `/release`; `n1b/leases.py`): đang mượn thì không ai đóng, xoá, đổi được. `/show` đưa hồ sơ lên màn hình, `/notice` hiện dải thông báo có nút trên đầu tab |
 | Ảnh, màu hồ sơ | Ô nhận diện ở danh sách, thanh địa chỉ, bảng hồ sơ: số (mặc định), biểu tượng, 1–2 chữ / emoji hoặc ảnh, kèm 10 màu. Chuột phải vào hồ sơ ở cột trái, hoặc bấm ô đó ở trang thông tin; đặt màu hàng loạt, lọc theo màu. `look.py` (vẽ 1 chỗ: `look.html`), `look_icons.py` (Simple Icons, CC0), ảnh thu 96px trên giao diện, lưu bảng `avatars` nên đi theo sao lưu |
 | Khác | Ctrl K tìm hồ sơ / trang / lệnh, phím tắt (Cài đặt › Phím tắt), mật độ bảng, thùng rác 30 ngày, nhật ký tìm được, sáng / tối / theo Windows, xuất / nhập .xlsx / .csv |
 

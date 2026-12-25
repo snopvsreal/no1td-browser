@@ -183,6 +183,20 @@ def create_app() -> FastAPI:
             pass
         return fail("App gặp lỗi khi làm việc này", 500)
 
+    @app.exception_handler(profiles.ProfileBusy)
+    async def busy_err(request: Request, e: profiles.ProfileBusy):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"ok": False, "code": "PROFILE_BUSY", "error": str(e)}, 409)
+        return fail(str(e), 409)
+
+    @app.post("/app/show")
+    def app_show():
+        """Bấm biểu tượng app lần 2, hoặc app đang chạy ngầm."""
+        if "show" not in appview.window:
+            return JSONResponse({"window": False})
+        appview.window["show"]()
+        return JSONResponse({"window": True})
+
     @app.exception_handler(ApiError)
     async def api_err(request: Request, e: ApiError):
         return JSONResponse({"ok": False, "code": e.code, "error": e.msg}, e.status)
@@ -319,6 +333,7 @@ def create_app() -> FastAPI:
             threading.Thread(target=run_all, daemon=True).start()
             return note(f"Đang mở {names} hồ sơ…", extra=appview.trigger(here) if here else None)
         if act == "close":
+            profiles._free(*ids)
             for pid in ids:
                 profiles.close(pid)
             return note(f"Đã đóng {names} hồ sơ", extra={"n1b-unsel": 1})

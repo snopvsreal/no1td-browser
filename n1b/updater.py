@@ -122,7 +122,7 @@ def pop_note() -> dict | None:
 
 
 def blocked() -> str:
-    from . import backup, rpa
+    from . import backup, leases, rpa
     from .web.app import _install_state
     if backup.job.get("state") == "running":
         return "Đang sao lưu hoặc khôi phục, đợi xong rồi cập nhật"
@@ -130,6 +130,8 @@ def blocked() -> str:
         return "Đang tải nhân trình duyệt, đợi xong rồi cập nhật"
     if rpa.running():
         return "Đang chạy quy trình tự động, đợi xong hoặc dừng rồi cập nhật"
+    if s := leases.summary():
+        return f"{s}, đợi xong rồi cập nhật"
     return ""
 
 
@@ -149,7 +151,7 @@ def start() -> None:
 
 def _run() -> None:
     try:
-        from . import profiles
+        from . import leases, profiles
         from .engines import store
         need = int(_asset.get("size") or 0) + 900_000_000       # bộ cài + bản mới giải nén + bản cũ cất tạm
         if shutil.disk_usage(paths.ROOT).free < need:
@@ -159,6 +161,8 @@ def _run() -> None:
             raise UpdateError(why)
         if quitter is None:
             raise UpdateError("Chỉ cập nhật được từ cửa sổ app")
+        if not leases.freeze("no1tdBrowser đang cập nhật"):
+            raise UpdateError(blocked() or "Có app vừa dùng hồ sơ, thử lại sau")
         job.update(state="apply")
         profiles.close_all()
         if profiles.running_ids():
@@ -166,6 +170,8 @@ def _run() -> None:
         _launch(setup)
         quitter()
     except Exception as e:      # noqa: BLE001
+        from . import leases
+        leases.freeze("")
         job.update(state="error", msg=str(e) if isinstance(e, UpdateError) else f"Không cập nhật được: {e}")
         db.log(job["msg"], "error")
 

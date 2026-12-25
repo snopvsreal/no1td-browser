@@ -26,6 +26,9 @@ HOME = "chrome://no1td/"                        # trang chủ có sẵn trong nh
 BLANK = ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 _tabs: dict[str, dict] = {}                     # hồ sơ -> {khoá tab: {"say", "bye"}}
 _out: dict[str, float] = {}                     # hồ sơ đang được tách ra -> lúc bắt đầu
+_made: set[str] = set()                         # trang do chính khung mở (trang khác là của việc tự động / trình duyệt)
+_want: list[str] = []                           # hồ sơ app khác nhờ đưa lên, chờ giao diện tới lấy
+window: dict = {}                               # desktop.py đặt: show() hiện cửa sổ app, state() = shown | hidden
 _vlock = threading.Lock()
 _launch = threading.Semaphore(2)                # mở hàng loạt: 2 trình duyệt một lúc
 
@@ -52,6 +55,42 @@ def has(pid: str) -> bool:
 def ids() -> list[str]:
     with _vlock:
         return [k for k, v in _tabs.items() if v]
+
+
+def tell(pid: str, **m) -> bool:
+    """Gửi tin cho mọi tab của hồ sơ. False = không có tab nào."""
+    with _vlock:
+        t = list(_tabs.get(pid, {}).values())
+    for x in t:
+        try:
+            x["say"](**m)
+        except RuntimeError:                    # khung vừa đóng
+            pass
+    return bool(t)
+
+
+def show(pid: str) -> None:
+    """App khác nhờ đưa hồ sơ lên cho người dùng xem: hiện cửa sổ app, mở tab của nó."""
+    p = profiles.get(pid)
+    if not p or p["deleted_at"]:
+        raise profiles.ProfileError("Không có hồ sơ này")
+    if p["engine"] not in ("chromium", "firefox"):
+        raise profiles.ProfileError("Hồ sơ này chỉ mở được ở cửa sổ riêng")
+    if getattr(profiles.session(pid), "headless", False):
+        raise profiles.ProfileBusy("Hồ sơ đang chạy ẩn (headless), không đưa lên màn hình được")
+    if not available() or "show" not in window:
+        raise profiles.ProfileError("no1tdBrowser đang chạy không có cửa sổ")
+    with _vlock:
+        if pid not in _want:
+            _want.append(pid)
+    window["show"]()
+
+
+def take_want() -> list[dict]:
+    with _vlock:
+        pids = list(_want)
+        _want.clear()
+    return [{"id": p["id"], "name": p["name"]} for p in map(profiles.get, pids) if p]
 
 
 def raise_(pid: str) -> bool:
@@ -95,6 +134,12 @@ def settle(pid: str, sec: float = 8) -> None:
         time.sleep(0.05)
 
 
+def headless_why(pid: str) -> str:
+    from . import leases
+    x = leases.get(pid)
+    return f"{x['app']} đang dùng ẩn hồ sơ này, đợi xong rồi mở lại" if x else "Hồ sơ đang chạy ẩn cho API. Đóng hồ sơ rồi mở lại"
+
+
 def _ensure(pid: str) -> str:
     """Địa chỉ CDP (browser) của hồ sơ; chưa chạy thì mở. Gọi ở luồng phụ."""
     p = profiles.get(pid)
@@ -105,7 +150,7 @@ def _ensure(pid: str) -> str:
             with native_ui.launching():
                 profiles.open_(pid, app=True)
         elif getattr(profiles.session(pid), "headless", False):
-            raise profiles.ProfileError("Hồ sơ đang chạy ẩn cho API. Đóng hồ sơ rồi mở lại")
+            raise profiles.ProfileError(headless_why(pid))
         else:                                   # đang mở dở ở nơi khác
             for _ in range(100):
                 if profiles.endpoint(pid):
@@ -129,11 +174,11 @@ def why(pid: str, e: Exception) -> dict:
 
 
 def _busy(pid: str) -> bool:
-    """Có quy trình / ghi thao tác đang chạy trên hồ sơ."""
+    """Có quy trình / ghi thao tác đang chạy trên hồ sơ, hoặc app khác đang mượn."""
     from .flow import recorder
-    from . import rpa
+    from . import leases, rpa
     try:
-        return bool(recorder.get(pid)) or rpa.using(pid)
+        return bool(recorder.get(pid)) or rpa.using(pid) or leases.held(pid)
     except Exception:       # noqa: BLE001
         return False
 
@@ -152,8 +197,14 @@ def _last_gone(pid: str, bye: bool) -> None:
             return
         if profiles.session(pid) is not was:        # đóng rồi mở lại ngay: đây là lần mở mới, không phải của mình
             return
-        if bye and not _busy(pid):
-            profiles.close(pid)
+        hid = window.get("state", lambda: "")() == "hidden"
+        if hid and _busy(pid):                      # cửa sổ app vừa ẩn để chạy ngầm: trình duyệt cũng ở nguyên ngoài màn hình
+            return
+        if (bye or hid) and not _busy(pid):
+            try:
+                profiles.close(pid)
+            except profiles.ProfileBusy:
+                return
             for k, e in tuple(_wins.items()):
                 if k[0] == pid:
                     e["pane"].close()
@@ -330,6 +381,7 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
         if pid in _out:
             await asyncio.sleep(1)
         await say(t="status", msg="Đang mở…")
+        await notices_now(pid, say)
         try:
             bws = await asyncio.to_thread(_ensure, pid)
         except Exception as e:      # noqa: BLE001 — lỗi proxy, chưa tải nhân…: lý do hiện ngay trên tab
@@ -481,6 +533,11 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
                 u = urllib.parse.urlparse(st["url"])
                 if u.scheme not in ("http", "https"):
                     return
+                try:
+                    profiles._free(pid)
+                except profiles.ProfileBusy as e:
+                    await say(t="toast", msg=str(e))
+                    return
                 await cdp.send("Storage.clearDataForOrigin", {"origin": f"{u.scheme}://{u.netloc}", "storageTypes": "all"}, sid=st["sid"], reply=True)
                 await cdp.send("Page.reload", {}, sid=st["sid"])
                 await say(t="toast", msg=f"Đã xoá dữ liệu của {u.hostname}", ok=True)
@@ -595,6 +652,7 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
                     here = any(k[0] == pid and not e["pane"].gone for k, e in _wins.items())
                     own = {"background": True} if here else {"newWindow": True, "left": native_pane.OFFSCREEN, "top": native_pane.OFFSCREEN}
                     tid = (await cdp.send("Target.createTarget", {"url": "about:blank", **own}, reply=True))["targetId"]
+                    _made.add(tid)
                 taken[tid] = me
             await attach(tid)
             if not pane:
@@ -615,6 +673,8 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
 
             async def start():
                 to = _norm_url(first_url)
+                if _busy(pid) and st["tid"] not in _made:   # trang của việc tự động, có khi nó sắp dùng: không đi đâu cả
+                    return
                 if not to and first and not target and st["url"] in BLANK:
                     from .fp import urls
                     us = [u for u in map(_norm_url, urls((profiles.get(pid) or {}).get("settings_d") or {})) if u]
@@ -730,6 +790,9 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
                     others = len(_tabs.get(pid, {})) > 1
                 if others:                                  # còn tab khác: đóng hẳn trang của tab này
                     for x in (st["tid"], *st["stack"]):
+                        if _busy(pid) and x not in _made:   # trang của việc tự động: chỉ thôi xem
+                            continue
+                        _made.discard(x)
                         try:
                             await cdp.send("Target.closeTarget", {"targetId": x})   # vòng đọc đã dừng: không chờ trả lời
                         except Exception:
@@ -764,6 +827,14 @@ async def serve(client, pid: str, first_url: str = "", target: str = "") -> None
 def has_other(pid: str, me) -> bool:
     with _vlock:
         return any(k is not me for k in _tabs.get(pid, {}))
+
+
+async def notices_now(pid: str, say) -> None:
+    """Tab vừa mở: hiện các dải thông báo đang có của hồ sơ."""
+    from . import notices
+    rows = notices.rows(pid)
+    if rows:
+        await say(t="notice", rows=rows)
 
 
 async def _wait_bye(client) -> None:

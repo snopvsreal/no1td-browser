@@ -86,6 +86,10 @@ def state() -> dict:
     return {k: (list(v) if isinstance(v, list) else v) for k, v in _st.items()}
 
 
+def using(pid: str) -> bool:
+    return bool(_st.get("on")) and (_st.get("master") == pid or pid in (_st.get("followers") or []))
+
+
 def _content_rect(hwnd: int):
     """Vùng trang (không gồm thanh tab / địa chỉ) của cửa sổ Chromium."""
     found = []
@@ -132,6 +136,7 @@ def start(master: str, followers: list[str], mouse: bool = True, keys: bool = Tr
     stop()
     if not profiles.valid_id(master) or not followers:
         raise RuntimeError("Chọn 1 cửa sổ chính và ít nhất 1 cửa sổ theo")
+    profiles._free(master, *followers)
     from . import appview
     appview.detach([master, *followers])        # đồng bộ nghe chuột / phím theo cửa sổ -> cần cửa sổ riêng
     hw = winarrange.main_window(master)
@@ -150,6 +155,11 @@ def start(master: str, followers: list[str], mouse: bool = True, keys: bool = Tr
     _q = queue.Queue(maxsize=2000)      # hàng mới: dấu dừng của lần trước còn nằm trong hàng cũ sẽ tắt luôn lần này
     _st.update(on=True, master=master, followers=[f.pid for f in fs], opts={"mouse": mouse, "keys": keys, "scroll": scroll},
                err="; ".join(bad))
+    try:
+        profiles._free(master, *followers)      # app khác vừa xin mượn lúc đang nối: nhường
+    except profiles.ProfileBusy:
+        stop()
+        raise
     ready = threading.Event()
     threading.Thread(target=_hook_loop, args=(hw, ready), daemon=True, name="mirror-hook").start()
     threading.Thread(target=_replay, args=(fs, _q), daemon=True, name="mirror-replay").start()
@@ -299,6 +309,7 @@ def _each(ids: list[str]):
 
 
 def send_text(ids: list[str], text: str, mode: str = "same", human: bool = False, clear: bool = False) -> int:
+    profiles._free(*ids)
     lines = [x for x in text.splitlines() if x.strip()] if mode == "lines" else []
     n = 0
     for k, (pid, c) in enumerate(_each(ids)):
@@ -322,6 +333,8 @@ def send_text(ids: list[str], text: str, mode: str = "same", human: bool = False
 
 
 def tabs(ids: list[str], act: str, url: str = "") -> int:
+    if act != "new":
+        profiles._free(*ids)
     url = url.strip()
     if url and "://" not in url:
         url = "https://" + url

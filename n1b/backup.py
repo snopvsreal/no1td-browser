@@ -516,6 +516,9 @@ def start(folder: str, pw: str) -> None:
 
 
 def start_restore(path: str, pw: str, replace: bool) -> None:
+    from . import leases
+    if s := leases.summary():
+        raise BackupError(f"{s}, đợi xong rồi khôi phục")
     def go():
         r = restore(Path(path), pw, replace)
         bits = [f"{r['new']} hồ sơ mới"] * bool(r["new"]) + [f"thay {r['changed']} hồ sơ"] * bool(r["changed"]) + [f"giữ nguyên {r['kept']} hồ sơ"] * bool(r["kept"]) + \

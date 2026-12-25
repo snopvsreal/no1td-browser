@@ -6,6 +6,7 @@ import re
 import shutil
 import threading
 import time
+from contextlib import contextmanager
 
 from . import db, engines, extensions, fp, paths, proxies
 from .engines import EngineError
@@ -13,6 +14,7 @@ from .engines import EngineError
 TRASH_DAYS = 30
 _sessions: dict[str, engines.Session] = {}
 _opening: set[str] = set()
+_closing: set[str] = set()                 # đang đóng / đang xoá cookie, đổi vân tay: chưa cho mượn
 _why: dict[str, str] = {}                  # hồ sơ đang bị giữ chỗ vì việc khác: lý do
 used: dict[str, dict] = {}                 # hồ sơ -> proxy lúc mở {px, url, bad} (đổi proxy khi đang chạy chỉ có tác dụng từ lần mở sau)
 _lock = threading.Lock()
@@ -20,6 +22,35 @@ _lock = threading.Lock()
 
 class ProfileError(RuntimeError):
     pass
+
+
+class ProfileBusy(ProfileError):
+    """App khác đang mượn hồ sơ (leases.py)."""
+
+
+@contextmanager
+def _hold(pid: str):
+    """Kiểm rồi đánh dấu trong cùng 1 khoá: không ai mượn được hồ sơ khi việc này đang làm dở."""
+    from . import leases
+    with leases._lock:
+        _free(pid)
+        if pid in _closing:
+            raise ProfileError("Hồ sơ này đang bận, thử lại sau vài giây")
+        _closing.add(pid)
+    try:
+        yield
+    finally:
+        _closing.discard(pid)
+
+
+def _free(*ids: str) -> None:
+    """Không ai đang mượn các hồ sơ này, không thì ném ProfileBusy."""
+    from . import leases
+    for pid in ids:
+        try:
+            leases.check(pid)
+        except ProfileBusy as e:
+            raise ProfileBusy(f"{(get(pid) or {}).get('name', '')}: {e}" if len(ids) > 1 else str(e)) from None
 
 
 def valid_id(pid) -> bool:
@@ -233,6 +264,7 @@ def switch_engine(pid: str, engine: str, os_key: str = "") -> tuple[int, str]:
     os_key = os_key or p["os"]
     if os_key not in fp.OS_CHOICES or engine not in fp.OS_CHOICES[os_key][1]:
         os_key = "windows"
+    _free(pid)
     if is_running(pid):
         raise ProfileError(f"{p['name']} đang mở — đóng trước khi đổi trình duyệt")
     with _lock:
@@ -294,6 +326,11 @@ def undo_regen(pid: str) -> None:
 
 
 def regenerate(pid: str, template: str = "", os_key: str = "") -> None:
+    with _hold(pid):
+        _regenerate(pid, template, os_key)
+
+
+def _regenerate(pid: str, template: str, os_key: str) -> None:
     p = get(pid)
     if not p:
         raise ProfileError("Không có hồ sơ này")
@@ -336,6 +373,7 @@ def rename_bulk(ids: list[str], base: str, start: int = 1) -> None:
 
 
 def trash(ids: list[str]) -> int:
+    _free(*ids)
     n = 0
     for pid in ids:
         if is_running(pid):
@@ -349,6 +387,7 @@ def restore(ids: list[str]) -> int:
 
 
 def purge(ids: list[str]) -> int:
+    _free(*ids)
     n = 0
     for pid in ids:
         if not valid_id(pid) or not db.one("SELECT 1 FROM profiles WHERE id=? AND deleted_at IS NOT NULL", (pid,)):
@@ -370,20 +409,22 @@ def purge_old() -> None:
 
 
 def clear_cache(pid: str) -> None:
-    if is_running(pid):
-        raise ProfileError("Đóng hồ sơ trước khi xoá bộ nhớ đệm")
-    d = paths.PROFILES / pid
-    for sub in ("Default/Cache", "Default/Code Cache", "Default/GPUCache", "Default/Service Worker/CacheStorage",
-                "GrShaderCache", "ShaderCache", "ud/cache2", "ud/startupCache"):
-        shutil.rmtree(d / sub, ignore_errors=True)
+    with _hold(pid):
+        if is_running(pid):
+            raise ProfileError("Đóng hồ sơ trước khi xoá bộ nhớ đệm")
+        d = paths.PROFILES / pid
+        for sub in ("Default/Cache", "Default/Code Cache", "Default/GPUCache", "Default/Service Worker/CacheStorage",
+                    "GrShaderCache", "ShaderCache", "ud/cache2", "ud/startupCache"):
+            shutil.rmtree(d / sub, ignore_errors=True)
 
 
 def clear_cookies(pid: str) -> None:
-    if is_running(pid):
-        raise ProfileError("Đóng hồ sơ trước khi xoá cookie")
-    kept = paths.KEPT / pid                 # cả dữ liệu nhân cũ, không thì đổi về là cookie hiện lại
-    for d in (paths.PROFILES / pid, *(kept.iterdir() if kept.is_dir() else ())):
-        _drop_cookies(d)
+    with _hold(pid):
+        if is_running(pid):
+            raise ProfileError("Đóng hồ sơ trước khi xoá cookie")
+        kept = paths.KEPT / pid             # cả dữ liệu nhân cũ, không thì đổi về là cookie hiện lại
+        for d in (paths.PROFILES / pid, *(kept.iterdir() if kept.is_dir() else ())):
+            _drop_cookies(d)
 
 
 def _drop_cookies(d) -> None:
@@ -562,7 +603,30 @@ def watch_proxies() -> None:
     threading.Thread(target=loop, daemon=True, name="proxy-watch").start()
 
 
-def close(pid: str) -> None:
+def close(pid: str, only=None) -> bool:
+    """only: chỉ đóng đúng phiên này (đã đóng rồi mở lại thì thôi). True = đã đóng."""
+    from . import leases, notices
+    with leases._lock:
+        _free(pid)
+        if only is not None and session(pid) is not only:
+            return False
+        if mine := pid not in _closing:
+            _closing.add(pid)
+    if not mine:                            # nơi khác đang đóng: chờ nó xong
+        for _ in range(200):
+            if pid not in _closing:
+                break
+            time.sleep(0.1)
+        return True
+    try:
+        _close(pid)
+    finally:
+        _closing.discard(pid)
+        notices.clear(pid)
+    return True
+
+
+def _close(pid: str) -> None:
     with _lock:
         s = _sessions.pop(pid, None)
     p = get(pid)
@@ -608,9 +672,15 @@ def _kill_external(pid: str) -> None:
         pass
 
 
-def close_all() -> None:
+def close_all() -> list[str]:
+    """Đóng hết, trừ hồ sơ app khác đang mượn. Trả các hồ sơ bỏ qua."""
+    left = []
     for pid in list(running_ids()):
-        close(pid)
+        try:
+            close(pid)
+        except ProfileBusy:
+            left.append(pid)
+    return left
 
 
 def endpoint(pid: str) -> str:

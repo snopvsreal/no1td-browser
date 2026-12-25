@@ -1,4 +1,5 @@
 """n1b                 -> mở app desktop
+n1b --an            -> chạy ngầm, không hiện cửa sổ (app khác bật để dùng API); bấm biểu tượng app là hiện
 n1b serve           -> chỉ máy chủ (mở http://127.0.0.1:51325 bằng trình duyệt)
 n1b open <mã hồ sơ> -> mở 1 hồ sơ (shortcut ngoài Desktop dùng lệnh này)"""
 from __future__ import annotations
@@ -14,11 +15,15 @@ def main() -> None:
     if not a or a[0] == "app":
         from .desktop import main as run
         run()
+    elif a[0] == "--an":
+        from .desktop import main as run
+        run(hidden=True)
     elif a[0] == "serve":
         import uvicorn
-        from . import rpa
+        from . import leases, rpa
         from .web.app import PORT, create_app
         rpa.scheduler()
+        leases.watch()
         print(f"no1tdBrowser: http://127.0.0.1:{PORT}", flush=True)
         uvicorn.run(create_app(), host="127.0.0.1", port=PORT, log_level="warning")
     elif a[0] == "open" and len(a) > 1:

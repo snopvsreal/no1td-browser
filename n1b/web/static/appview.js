@@ -235,7 +235,7 @@
       if (L.children[i] !== e) L.insertBefore(e, L.children[i] || null);
       if (x.h) { const [d, b, n] = e.children; d.hidden = !x.gc; d.style.setProperty("--g", x.gc || ""); b.textContent = x.t; n.textContent = x.n; e.setAttribute("aria-expanded", String(!fold.has(x.h))); e.title = (fold.has(x.h) ? "Mở " : "Thu gọn ") + x.t; return; }
       const st = state(x), inn = T.find(y => y.pid === x.id), [g, v, o, c] = e.children; face(g.children[0], x, st); g.children[1].textContent = x.name; g.dataset.tip = x.name; g.setAttribute("aria-label", x.name + ({ run: ", đang chạy", err: ", không mở được", busy: ", đang mở" }[st] || "")); g.title = st === "err" ? inn.msg.querySelector("span").textContent : "";
-      c.hidden = !st; o.hidden = st === "run" || st === "busy"; o.title = st === "err" ? "Mở lại" : "Mở"; o.setAttribute("aria-label", o.title + " " + x.name); c.title = st === "err" ? "Đóng ô này" : "Đóng hồ sơ"; c.setAttribute("aria-label", "Đóng " + x.name); const w = st === "run" && x.net === "bad" ? "Lỗi proxy" : st === "run" && !inn ? "Cửa sổ riêng" : ""; g.children[2].textContent = w; g.children[2].classList.toggle("err-t", w === "Lỗi proxy"); e.classList.toggle("run", !!st); v.classList.toggle("on", !!x.fav); v.title = x.fav ? "Bỏ yêu thích" : "Yêu thích"; v.setAttribute("aria-label", v.title + " " + x.name); v.setAttribute("aria-pressed", String(!!x.fav)); const me = shown() ? cur.pid === x.id : document.querySelector(".app")?.dataset.sel === x.id; e.classList.toggle("on", me); if (me) g.setAttribute("aria-current", "true"); else g.removeAttribute("aria-current"); });
+      c.hidden = !st; o.hidden = st === "run" || st === "busy"; o.title = st === "err" ? "Mở lại" : "Mở"; o.setAttribute("aria-label", o.title + " " + x.name); c.title = st === "err" ? "Đóng ô này" : "Đóng hồ sơ"; c.setAttribute("aria-label", "Đóng " + x.name); const w = st === "run" && x.net === "bad" ? "Lỗi proxy" : x.by ? x.by : st === "run" && !inn ? "Cửa sổ riêng" : ""; g.children[2].textContent = w; g.children[2].title = x.by ? x.by + " đang dùng hồ sơ này" : ""; g.children[2].classList.toggle("err-t", w === "Lỗi proxy"); e.classList.toggle("run", !!st); v.classList.toggle("on", !!x.fav); v.title = x.fav ? "Bỏ yêu thích" : "Yêu thích"; v.setAttribute("aria-label", v.title + " " + x.name); v.setAttribute("aria-pressed", String(!!x.fav)); const me = shown() ? cur.pid === x.id : document.querySelector(".app")?.dataset.sel === x.id; e.classList.toggle("on", me); if (me) g.setAttribute("aria-current", "true"); else g.removeAttribute("aria-current"); });
     while (L.children.length > A.length) L.lastChild.remove();
     if (!A.length) { const e = document.createElement("p"); e.className = "bvl-0"; e.textContent = "Không có hồ sơ nào"; L.append(e); }
   };
@@ -301,13 +301,23 @@
     if (!o.fresh && !o.target) { const s = T.filter(x => x.pid === pid).sort((a, b) => b.at - a.at)[0];
       if (s) { if (s.bad) connect(s, s.url); if (o.url) send(s, { t: "go", url: o.url }); activate(s); return s; } }
     const el = document.createElement("div"); el.className = "bv"; el.hidden = true;
-    el.innerHTML = '<div class="bv-h"><div class="bv-hl" role="tablist" aria-label="Tab của hồ sơ này"></div><button type="button" class="bvb bv-more" data-bv="more" title="Tab khác" aria-label="Tab khác" hidden></button><button type="button" class="bvb" data-bv="new" title="Tab mới" aria-label="Tab mới">' + ic(I.plus, 14) + '</button><i></i><button type="button" class="bvb" data-bv="solo" title="Xem riêng hồ sơ này (F11)" aria-label="Xem riêng hồ sơ này">' + ic(I.max, 14) + '</button></div>' + ADDR + '<div class="bv-scr"><div class="bv-msg" role="status"><i class="spin"></i><span></span><div class="bvm-f" hidden></div></div></div>';
+    el.innerHTML = '<div class="bv-h"><div class="bv-hl" role="tablist" aria-label="Tab của hồ sơ này"></div><button type="button" class="bvb bv-more" data-bv="more" title="Tab khác" aria-label="Tab khác" hidden></button><button type="button" class="bvb" data-bv="new" title="Tab mới" aria-label="Tab mới">' + ic(I.plus, 14) + '</button><i></i><button type="button" class="bvb" data-bv="solo" title="Xem riêng hồ sơ này (F11)" aria-label="Xem riêng hồ sơ này">' + ic(I.max, 14) + '</button></div>' + ADDR + '<div class="bv-notes"></div><div class="bv-scr"><div class="bv-msg" role="status"><i class="spin"></i><span></span><div class="bvm-f" hidden></div></div></div>';
     const s = { k: ++n, pid, name, el, scr: el.querySelector(".bv-scr"), msg: el.querySelector(".bv-msg"), url: "", title: "", at: Date.now(), target: o.target || "", then: o.then };
     const same = T.map(x => x.pid).lastIndexOf(pid); T.splice(same < 0 ? T.length : same + 1, 0, s);      // tab cùng hồ sơ đứng cạnh nhau
     box.querySelector(".bv-body").append(el); connect(s, o.url); if (o.addr) s.wantAddr = true;
     if (same < 0) solo = false; if (slot === pid) slot = "";
     if (o.bg && cur) { layout(); render(); } else activate(s, o.bg);
     return s;
+  };
+  // dải thông báo app khác gửi tới hồ sơ này: nằm giữa thanh địa chỉ và trang, đẩy trang xuống chứ không đè lên
+  const noticeBar = (s, rows) => {
+    const h = s.el.querySelector(".bv-notes"), sig = JSON.stringify(rows); if (h.__s === sig) return; h.__s = sig;
+    h.replaceChildren(...rows.map(r => { const d = document.createElement("div"), t = document.createElement("div"), f = document.createElement("div"); d.className = "bv-note " + r.level; d.setAttribute("role", r.level === "err" ? "alert" : "status"); t.className = "bvn-t"; f.className = "bvn-f";
+      const add = (tag, v) => { if (v) { const e = document.createElement(tag); e.textContent = v; t.append(e); } }; add("small", r.app); add("b", r.text); add("p", r.detail);
+      const tap = (id, b) => { b?.classList.add("busy"); fetch("/appview/" + s.pid + "/notice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, button: id, rev: r.rev }) }).then(x => x.json()).then(x => { if (!x.ok) toast("Thông báo này vừa đổi, xem lại rồi bấm"); }).catch(() => toast("Mất kết nối với app")).finally(() => setTimeout(() => b?.classList.remove("busy"), 600)); };
+      r.buttons.forEach((b, i) => f.append(btn(b.label, "btn sm" + (i ? "" : " pri"), (e) => tap(b.id, e.currentTarget))));
+      const x = btn("", "bvb", () => tap("close")); x.innerHTML = ic(I.x, 14); x.title = "Ẩn thông báo"; x.setAttribute("aria-label", "Ẩn thông báo"); f.append(x); d.append(t, f); return d; }));
+    natSoon();
   };
   const connect = (s, url) => {
     try { s.ws?.close(); } catch (e) {}
@@ -334,6 +344,7 @@
       else if (m.t === "zoom") { const q = document.querySelector("#bv-more .bv-z b"); if (q && s === cur) q.textContent = m.p + "%"; }
       else if (m.t === "front") { if (cur !== s && vis.includes(s)) { s.at = Date.now(); activate(s, true); } outside(s); }
       else if (m.t === "toast") toast(m.msg, m.ok);
+      else if (m.t === "notice") noticeBar(s, m.rows);
     };
     ws.onclose = () => { if (s.ws !== ws || s.gone) return; s.nat = false; s.scr.querySelectorAll(".bv-card").forEach(x => x.remove()); if (!s.bad) setMsg(s, "Mất kết nối với hồ sơ này", true); render(); layout(); };
   };
@@ -666,5 +677,7 @@
   // người dùng đang ở trang khác thì gắn ngầm: không đè trình duyệt lên trang họ đang xem
   addEventListener("pagehide", () => sessionStorage.setItem("n1b-bv", shown() ? "1" : ""));
   document.addEventListener("DOMContentLoaded", () => fetch("/appview").then(r => r.json()).then(L => { const o = (ls.get("bv-g") || "").split(","), n = (x) => (o.indexOf(x.id) + 1) || 99, away = location.pathname !== "/browser" && !sessionStorage.getItem("n1b-bv");
-    if (away && L.length) H.classList.add("bv-hide"); L.sort((a, b) => n(a) - n(b)).forEach((x, i) => open(x.id, x.name, { bg: away || i > 0 })); }).catch(() => {}));
+    if (away && L.length) H.classList.add("bv-hide"); L.sort((a, b) => n(a) - n(b)).forEach((x, i) => open(x.id, x.name, { bg: away || i > 0 })); }).catch(() => {}).finally(() => window.n1bWant()));
+  // app khác nhờ đưa hồ sơ lên cho người dùng xem
+  window.n1bWant = () => fetch("/appview/want", { method: "POST" }).then(r => r.json()).then(L => L.forEach(x => open(x.id, x.name))).catch(() => {});
 })();

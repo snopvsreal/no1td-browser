@@ -176,7 +176,7 @@ def _open(pid: str, av) -> tuple[dict, object]:
         if e and not e["pane"].gone and profiles.is_running(pid):
             return e, profiles.session(pid)
         if getattr(profiles.session(pid), "headless", False):
-            raise profiles.ProfileError("Hồ sơ đang chạy ẩn cho API. Đóng hồ sơ rồi mở lại")
+            raise profiles.ProfileError(av.headless_why(pid))
         c = Catcher(pid)
         try:
             if not profiles.is_running(pid):
@@ -287,9 +287,12 @@ async def serve(client, pid: str, say, first_url: str = "", target: str = "") ->
 
     async def wipe():
         try:
+            profiles._free(pid)
             h = await do(st["sess"].wipe)
             if h:
                 await say(t="toast", msg=f"Đã xoá dữ liệu của {h}", ok=True)
+        except profiles.ProfileBusy as x:
+            await say(t="toast", msg=str(x))
         except Exception:       # noqa: BLE001
             await say(t="toast", msg="Không xoá được dữ liệu của trang này")
 
@@ -315,6 +318,7 @@ async def serve(client, pid: str, say, first_url: str = "", target: str = "") ->
         if pid in av._out:
             await asyncio.sleep(1)
         await say(t="status", msg="Đang mở…")
+        await av.notices_now(pid, say)
         try:
             e, sess = await asyncio.to_thread(_open, pid, av)
         except Exception as x:      # noqa: BLE001 — chưa tải Firefox, lỗi proxy…: lý do hiện trên tab

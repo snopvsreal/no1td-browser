@@ -9,9 +9,9 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
-from .. import __version__, db, fp, profiles, proxies, rpa
+from .. import __version__, appview, db, fp, leases, notices, profiles, proxies, rpa, updater
 from ..engines import EngineError
-from ..profiles import ProfileError
+from ..profiles import ProfileBusy, ProfileError
 
 
 def _pub(p: dict) -> dict:
@@ -21,6 +21,8 @@ def _pub(p: dict) -> dict:
 
 
 def _start(pid: str, headless: bool = False, robot: bool = True) -> dict:
+    if robot:
+        profiles._free(pid)                 # 1 việc tự động / hồ sơ một lúc
     s = profiles.open_(pid, headless=headless, robot=robot)
     ep = s.endpoint
     ws = ""
@@ -50,6 +52,9 @@ def register(app, ApiError):
     def ok(data=None):
         return {"ok": True, "data": data}
 
+    def bad(e: Exception, code: str = "ERROR"):
+        return ApiError(str(e), "PROFILE_BUSY", 409) if isinstance(e, ProfileBusy) else ApiError(str(e), code)
+
     def need(pid: str) -> dict:
         p = profiles.get(pid)
         if not p or p["deleted_at"]:
@@ -58,7 +63,9 @@ def register(app, ApiError):
 
     @app.get("/api/v1/status")
     def a_status():
-        return ok({"app": "no1tdBrowser", "version": __version__, "running": len(profiles.running_ids())})
+        return ok({"app": "no1tdBrowser", "version": __version__, "running": len(profiles.running_ids()), "api": 2,
+                   "features": ["lease", "show", "notice"], "window": appview.window.get("state", lambda: "none")(),
+                   "leases": len(leases.all_()), "updating": updater.job.get("state") == "apply"})
 
     @app.get("/api/v1/profiles")
     def a_list(q: str = "", group: str = "", tag: str = "", engine: str = "", running: int = 0, page: int = 1, size: int = 100):
@@ -93,7 +100,7 @@ def register(app, ApiError):
         try:
             await run_in_threadpool(profiles.update, pid, **f)
         except (ProfileError, EngineError) as e:
-            raise ApiError(str(e))
+            raise bad(e)
         return ok()
 
     @app.delete("/api/v1/profiles/{pid}")
@@ -108,7 +115,7 @@ def register(app, ApiError):
         try:
             return ok(_start(pid, bool(headless), bool(robot)))
         except (ProfileError, EngineError) as e:
-            raise ApiError(str(e), "START_FAILED")
+            raise bad(e, "START_FAILED")
 
     @app.post("/api/v1/profiles/{pid}/stop")
     def a_stop(pid: str):
@@ -118,8 +125,7 @@ def register(app, ApiError):
 
     @app.post("/api/v1/profiles/stop-all")
     def a_stop_all():
-        profiles.close_all()
-        return ok()
+        return ok({"skipped": profiles.close_all()})
 
     @app.post("/api/v1/profiles/{pid}/regenerate")
     def a_regen(pid: str):
@@ -127,7 +133,7 @@ def register(app, ApiError):
         try:
             profiles.regenerate(pid)
         except (ProfileError, EngineError) as e:
-            raise ApiError(str(e))
+            raise bad(e)
         return ok()
 
     @app.post("/api/v1/profiles/{pid}/cookies")
@@ -139,6 +145,73 @@ def register(app, ApiError):
         except Exception as e:
             raise ApiError(str(e))
         return ok({"count": n})
+
+    # ---------------- mượn hồ sơ ----------------
+
+    async def js(request: Request) -> dict:
+        try:
+            d = json.loads(await request.body() or b"{}")
+        except ValueError as e:
+            raise ApiError("Dữ liệu gửi không phải JSON đúng", "BAD_REQUEST") from e
+        if not isinstance(d, dict):
+            raise ApiError("Dữ liệu gửi phải là một đối tượng JSON", "BAD_REQUEST")
+        return d
+
+    async def do(fn, *a, **k):
+        try:
+            return ok(await run_in_threadpool(fn, *a, **k))
+        except leases.LeaseGone as e:
+            raise ApiError(str(e), "LEASE_GONE", 410) from e
+        except (ProfileError, EngineError) as e:
+            raise bad(e) from e
+        except (ValueError, TypeError) as e:
+            raise ApiError("Tham số không đúng kiểu", "BAD_REQUEST") from e
+
+    @app.post("/api/v1/profiles/{pid}/acquire")
+    async def a_acquire(request: Request, pid: str):
+        """{"app": "tên app", "why": "đang làm gì", "ttl": 90, "pid": tiến trình của app, "view": "hidden | headless | window", "key": "mã tự đặt"}.
+        Trả mã lần mượn (lease) và địa chỉ CDP. Gọi renew đều đặn, xong thì release. Đang có người dùng: 409 PROFILE_BUSY."""
+        need(pid)
+        d = await js(request)
+        return await do(lambda: leases.acquire(pid, d.get("app") or "", d.get("why") or "", int(d.get("ttl") or leases.TTL), int(d.get("pid") or 0),
+                                               str(d.get("view") or "hidden"), str(d.get("key") or "")))
+
+    @app.post("/api/v1/leases/{lid}/renew")
+    async def a_renew(request: Request, lid: str):
+        d = await js(request)
+        return await do(lambda: leases.renew(lid, int(d.get("ttl") or 0), d.get("why")))
+
+    @app.post("/api/v1/leases/{lid}/release")
+    async def a_release(request: Request, lid: str):
+        """keep_open: để trình duyệt mở cho người dùng xem tiếp."""
+        d = await js(request)
+        return await do(leases.release, lid, bool(d.get("keep_open")))
+
+    @app.get("/api/v1/profiles/{pid}/usage")
+    def a_usage(pid: str):
+        need(pid)
+        return ok({"running": profiles.is_running(pid), "viewed": appview.has(pid), "headless": bool(getattr(profiles.session(pid), "headless", False)),
+                   "flow": rpa.using(pid), "lease": leases.get(pid)})
+
+    @app.post("/api/v1/profiles/{pid}/show")
+    async def a_show(pid: str):
+        """Hiện cửa sổ app với tab của hồ sơ này."""
+        need(pid)
+        return await do(appview.show, pid)
+
+    @app.post("/api/v1/profiles/{pid}/notice")
+    async def a_notice(request: Request, pid: str):
+        """Dải thông báo trên đầu tab: {"id": "main", "text", "detail", "app", "level": "info | warn | ok | err", "buttons": [{"id", "label"}], "ttl": 600, "lease"}.
+        Cùng id thì thay, text rỗng thì gỡ. shown = false: hồ sơ không mở trong app nên người dùng chưa thấy."""
+        need(pid)
+        d = await js(request)
+        return await do(notices.put, pid, d)
+
+    @app.get("/api/v1/profiles/{pid}/notice")
+    async def a_notice_get(pid: str, id: str = "main", wait: float = 0):
+        """Nút người dùng vừa bấm (null = chưa bấm). wait: chờ tối đa bao nhiêu giây, không quá 25."""
+        need(pid)
+        return ok(await notices.wait(pid, id, wait))
 
     @app.get("/api/v1/flows")
     def a_flows():

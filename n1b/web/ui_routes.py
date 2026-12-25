@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from fastapi import Form, Request, UploadFile, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .. import accounts, appview, db, engines, fp, live, look, mirror, paths, profiles, proxies, rpa
+from .. import accounts, appview, db, engines, fp, leases, live, look, mirror, notices, paths, profiles, proxies, rpa
 
 GROUP_COLORS = ["#0b7a70", "#2f6db5", "#b5651d", "#b23a48", "#6b4fa0", "#4d7c2a", "#a63d7e", "#5b6770"]
 VIEW_KEYS = ("group", "q", "sort", "tag", "engine", "os", "px", "cc", "color", "tab")
@@ -159,11 +159,22 @@ def register(app, render, note, fail, tpl):
     def appview_state():
         return JSONResponse(appview.restore())
 
+    @app.post("/appview/want")
+    def appview_want():
+        return JSONResponse(appview.take_want())
+
+    @app.post("/appview/{pid}/notice")
+    async def appview_notice(request: Request, pid: str):
+        d = await request.json()
+        ok = notices.press(pid, str(d.get("id") or ""), str(d.get("button") or ""), d.get("rev"))
+        return JSONResponse({"ok": ok})
+
     @app.get("/appview/list")
     def appview_list():
         """Danh sách hồ sơ cho cột trái + nhãn hồ sơ ở thanh địa chỉ (đang ra mạng từ đâu)."""
         run = set(profiles.running_ids())
-        return JSONResponse([{"id": x["id"], "name": x["name"], "group": x["g"] or "", "run": x["id"] in run, "app": x["engine"] != "chrome", "eng": x["engine"],
+        by = {x["profile"]: x["app"] for x in leases.all_()}
+        return JSONResponse([{"id": x["id"], "by": by.get(x["id"], ""), "name": x["name"], "group": x["g"] or "", "run": x["id"] in run, "app": x["engine"] != "chrome", "eng": x["engine"],
                               "av": look.html(x), "fav": bool(x["pinned"]), "gc": group_color(x["gid"], x["gcol"]) if x["gid"] else "", **net(x, x["id"] in run)}
                              for x in db.q("SELECT p.id, p.name, p.engine, p.seq, p.color, p.mark, p.pinned, p.proxy_id, p.last_ip, p.last_country, g.name AS g, g.id AS gid, g.color AS gcol, "
                                            "x.id AS xid, x.label, x.url, x.status, x.ip, x.country, x.city FROM profiles p LEFT JOIN groups g ON g.id = p.group_id LEFT JOIN proxies x ON x.id = p.proxy_id "

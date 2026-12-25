@@ -434,11 +434,17 @@ def _node(x: dict, accs: list[dict]) -> dict:
 
 def start(pid: str) -> Recorder:
     with _lock:
+        profiles._free(pid)                     # trước khi dừng lần ghi đang chạy
         for r in list(_now.values()):
             r.stop()
         _now.clear()
-        _now[pid] = Recorder(pid)
-        return _now[pid]
+        r = _now[pid] = Recorder(pid)
+        try:
+            profiles._free(pid)                 # app khác vừa xin mượn lúc đang nối: nhường
+        except profiles.ProfileBusy:
+            _now.pop(pid).stop()
+            raise
+        return r
 
 
 def get(pid: str) -> Recorder | None:

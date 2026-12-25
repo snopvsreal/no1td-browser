@@ -58,7 +58,12 @@ def pick(pid: str, target: str = "", wait: float = 90) -> dict:
         raise RuntimeError("Mở hồ sơ trước")
     stop()
     done, got = threading.Event(), {}
-    _now[pid] = done
+    _now[pid] = done                            # ghi tên trước rồi mới kiểm: app khác xin mượn cùng lúc thì thấy
+    try:
+        profiles._free(pid)
+    except profiles.ProfileBusy:
+        _now.pop(pid, None)
+        raise
     c = Cdp(ep)
     try:
         pages = [p for p in c.pages() if not p["url"].startswith("devtools://")]
