@@ -1,13 +1,28 @@
 # no1tdBrowser
 
 Trình duyệt antidetect miễn phí, chạy trên máy: mỗi hồ sơ là 1 trình duyệt riêng với dấu vân tay, proxy, cookie riêng.
-2 nhân: **no1tdBrowser** (Chromium 159, qua ShardX SDK) và **Firefox** (Camoucat 159).
+2 nhân: **no1tdChromium** (Chromium 159, qua ShardX SDK) và **no1tdFirefox** (Camoucat 159).
+
+## Cài trên Windows
+
+1. Tải `no1tdBrowser-Setup-<bản>.exe` ở trang Releases rồi chạy. Không cần quyền quản trị; Windows có thể báo "không rõ nhà phát hành" vì file chưa có chữ ký số.
+2. Mở app, vào Cài đặt › Trình duyệt, tải nhân. Nhân không nằm trong bộ cài.
+
+App cài ở `C:\no1tdBrowser`, dữ liệu ở `C:\no1tdBrowser\data`. Gỡ cài giữ lại `data`. Chuyển hồ sơ từ máy khác: Sao lưu rồi Khôi phục.
+Bản cài và bản chạy từ mã nguồn dùng chung cổng 51325, không mở cùng lúc.
+
+## Làm bộ cài
+
+Cần Inno Setup, uv, Pillow và một bản Python 3.12 rời (python-build-standalone). Đặt `N1B_PYTHON` = thư mục Python đó, `UV_EXE`, `ISCC` nếu không ở chỗ mặc định.
+
+```powershell
+python installer/build.py    # ra installer/out/no1tdBrowser-Setup-<bản>.exe
+```
 
 ## Chạy (từ mã nguồn)
 
 ```powershell
-$env:UV_PYTHON_INSTALL_DIR="D:\dytool\.python"; $env:UV_CACHE_DIR="D:\dytool\.cache\uv"
-D:\dytool\tools\uv\uv.exe sync
+uv sync
 .venv\Scripts\python.exe -m n1b.cli            # app desktop
 .venv\Scripts\python.exe -m n1b.cli serve      # chỉ máy chủ: http://127.0.0.1:51325
 .venv\Scripts\python.exe -m n1b.cli open <mã>  # mở 1 hồ sơ (shortcut ngoài Desktop dùng lệnh này)
